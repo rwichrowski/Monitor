@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- ============================================================
+         Monitor — verdigris ledger, shares the "Almanach" type system
+         ============================================================ -->
+
+    <style name="Theme.Monitor" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/verdigris</item>
+        <item name="colorOnPrimary">@color/bone</item>
+        <item name="colorSecondary">@color/ochre</item>
+        <item name="colorOnSecondary">@color/bone</item>
+        <item name="colorSurface">@color/cream</item>
+        <item name="colorOnSurface">@color/ink</item>
+        <item name="colorOnSurfaceVariant">@color/ink_soft</item>
+        <item name="android:colorBackground">@color/paper</item>
+
+        <item name="android:statusBarColor">@color/verdigris</item>
+        <item name="android:navigationBarColor">@color/paper</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
+
+        <item name="fontFamily">@font/dm_mono</item>
+        <item name="android:fontFamily">@font/dm_mono</item>
+
+        <item name="toolbarStyle">@style/Widget.Monitor.Toolbar</item>
+        <item name="materialButtonStyle">@style/Widget.Monitor.Button</item>
+    </style>
+
+    <!-- ===================== Type ===================== -->
+
+    <style name="TextAppearance.Almanac.Masthead" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:fontFamily">@font/fraunces_semibold</item>
+        <item name="fontFamily">@font/fraunces_semibold</item>
+        <item name="android:textColor">@color/bone</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:letterSpacing">0.01</item>
+    </style>
+
+    <style name="TextAppearance.Almanac.Section" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:fontFamily">@font/fraunces_semibold</item>
+        <item name="fontFamily">@font/fraunces_semibold</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:textSize">21sp</item>
+        <item name="android:letterSpacing">-0.01</item>
+    </style>
+
+    <style name="TextAppearance.Almanac.Kicker" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:fontFamily">@font/dm_mono</item>
+        <item name="fontFamily">@font/dm_mono</item>
+        <item name="android:textColor">@color/ink_soft</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.22</item>
+    </style>
+
+    <style name="TextAppearance.Almanac.Caption" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/fraunces_italic</item>
+        <item name="fontFamily">@font/fraunces_italic</item>
+        <item name="android:textColor">@color/ink_soft</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <!-- ===================== Widgets ===================== -->
+
+    <style name="Widget.Monitor.Toolbar" parent="Widget.Material3.Toolbar">
+        <item name="android:background">@color/verdigris</item>
+        <item name="titleTextColor">@color/bone</item>
+        <item name="titleTextAppearance">@style/TextAppearance.Almanac.Masthead</item>
+        <item name="navigationIconTint">@color/bone</item>
+        <item name="android:elevation">0dp</item>
+    </style>
+
+    <style name="Widget.Monitor.Button" parent="Widget.Material3.Button">
+        <item name="android:background">@drawable/btn_brutal</item>
+        <item name="backgroundTint">@null</item>
+        <item name="android:textColor">@color/bone</item>
+        <item name="android:fontFamily">@font/fraunces_semibold</item>
+        <item name="fontFamily">@font/fraunces_semibold</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:letterSpacing">0.01</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="elevation">0dp</item>
+        <item name="rippleColor">@null</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:minHeight">60dp</item>
+        <item name="android:paddingTop">15dp</item>
+        <item name="android:paddingBottom">18dp</item>
+    </style>
+
+    <style name="Widget.Monitor.TextInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxStrokeColor">@color/ink</item>
+        <item name="boxStrokeWidth">1.5dp</item>
+        <item name="boxStrokeWidthFocused">2dp</item>
+        <item name="boxBackgroundColor">@color/white</item>
+        <item name="boxCornerRadiusTopStart">4dp</item>
+        <item name="boxCornerRadiusTopEnd">4dp</item>
+        <item name="boxCornerRadiusBottomStart">4dp</item>
+        <item name="boxCornerRadiusBottomEnd">4dp</item>
+        <item name="hintTextColor">@color/verdigris_dark</item>
+        <item name="android:textColorHint">@color/ink_soft</item>
+        <item name="hintTextAppearance">@style/TextAppearance.Almanac.Kicker</item>
+        <item name="android:fontFamily">@font/dm_mono</item>
+        <item name="fontFamily">@font/dm_mono</item>
+    </style>
+
+</resources>

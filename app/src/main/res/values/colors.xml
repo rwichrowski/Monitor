@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ============================================================
+         "ALMANACH" palette — shared with the Dishwasher app
+         Parchment ground · pine ink · terracotta / ochre / verdigris
+         ============================================================ -->
+
+    <color name="paper">#ECE3CD</color>
+    <color name="paper_deep">#E2D6B9</color>
+    <color name="cream">#F6EFDC</color>
+    <color name="bone">#FBF6E9</color>
+    <color name="white">#FFFFFF</color>
+
+    <color name="ink">#1E2A24</color>
+    <color name="ink_soft">#5C6657</color>
+    <color name="rule">#C7B894</color>
+    <color name="rule_soft">#D8CBA9</color>
+
+    <color name="terracotta">#C24E2C</color>
+    <color name="terracotta_dark">#9E3C20</color>
+    <color name="terracotta_ink">#7A2E18</color>
+
+    <color name="ochre">#CE8A1E</color>
+    <color name="ochre_deep">#A86C12</color>
+
+    <color name="verdigris">#2C7A6A</color>
+    <color name="verdigris_dark">#1E5C50</color>
+    <color name="verdigris_ink">#16463C</color>
+
+    <color name="butter">#E9D6A2</color>
+    <color name="black">#FF000000</color>
+</resources>

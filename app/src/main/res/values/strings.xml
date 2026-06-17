@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Monitor</string>
+
+    <string name="weight_screen_title">Dziennik wagi</string>
+    <string name="weight_kicker">Dziennik · pomiary</string>
+    <string name="weight_new_entry">Nowy wpis</string>
+    <string name="weight_date">Data</string>
+    <string name="weight_kg">Waga (kg)</string>
+    <string name="weight_calories">Kalorie (kcal) — opcjonalnie</string>
+    <string name="weight_save">Zapisz w dzienniku</string>
+    <string name="weight_update">Zaktualizuj wpis</string>
+    <string name="weight_history">Historia</string>
+    <string name="weight_history_sub">Ostatnie 30 dni</string>
+    <string name="weight_empty">Brak pomiarów w tym okresie</string>
+</resources>
