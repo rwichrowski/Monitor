@@ -28,6 +28,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ExerciseActivity"
+            android:exported="false"
+            android:parentActivityName=".WeightActivity" />
+
         <receiver android:name=".NotificationReceiver" android:exported="false" />
 
         <receiver

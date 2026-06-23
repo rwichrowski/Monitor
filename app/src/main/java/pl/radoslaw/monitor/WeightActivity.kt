@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -50,6 +52,19 @@ class WeightActivity : AppCompatActivity() {
 
         signInAndListen()
         requestNotificationPermission()
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.menu_weight, menu)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == R.id.action_open_exercise) {
+            startActivity(Intent(this, ExerciseActivity::class.java))
+            return true
+        }
+        return super.onOptionsItemSelected(item)
     }
 
     // ---------- Daily reminders (weight / kcal) ----------

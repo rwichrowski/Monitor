@@ -13,4 +13,20 @@
     <string name="weight_history">Historia</string>
     <string name="weight_history_sub">Ostatnie 30 dni</string>
     <string name="weight_empty">Brak pomiarów w tym okresie</string>
+
+    <!-- Activity / training log -->
+    <string name="exercise_screen_title">Dziennik aktywności</string>
+    <string name="exercise_kicker">Dziennik · trening</string>
+    <string name="exercise_new_entry">Dodaj aktywność</string>
+    <string name="exercise_new_entry_sub">Strzałka w górę dolicza pełną serię</string>
+    <string name="exercise_date">Data</string>
+    <string name="exercise_save">Zapisz trening</string>
+    <string name="exercise_update">Zaktualizuj trening</string>
+    <string name="exercise_history">Historia</string>
+    <string name="exercise_history_sub">Ostatnie 30 dni</string>
+    <string name="exercise_empty">Brak treningów w tym okresie</string>
+
+
+    <string name="menu_open_exercise">Aktywność</string>
+    <string name="menu_open_weight">Waga</string>
 </resources>
