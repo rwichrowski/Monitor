@@ -288,6 +288,19 @@
                 </div>
             </div>
 
+            <!-- Kalendarz miesięczny -->
+            <div class="card">
+                <div class="flex items-baseline justify-between mb-4">
+                    <h2 class="font-semibold text-lg">Kalendarz aktywności</h2>
+                    <span id="calendarMonthLabel" class="text-sm font-semibold opacity-70">—</span>
+                </div>
+                <p class="text-xs opacity-40 mb-3">Wszystkie aktywności bieżącego miesiąca — brak oznaczony „–".</p>
+                <div class="grid grid-cols-7 gap-1.5 mb-1.5 text-[10px] uppercase font-bold opacity-40 text-center">
+                    <div>Pn</div><div>Wt</div><div>Śr</div><div>Cz</div><div>Pt</div><div>So</div><div>Nd</div>
+                </div>
+                <div id="calendarGrid" class="grid grid-cols-7 gap-1.5"></div>
+            </div>
+
             <!-- Tabela dzienna -->
             <div class="card">
                 <h2 class="font-semibold mb-4 text-lg">Aktywność — zestawienie dzienne</h2>

@@ -83,7 +83,9 @@ Skopiuj `config.example.js` do `config.js` i uzupełnij wartości z Firebase Con
 
 - **`renderTable()`** — tabela historii wpisów posortowana od najnowszego. Pokazuje wagę, kalorie spożyte i spalone.
 
-- **`renderActivityTable()`** — tabela aktywności fizycznych w zakładce "Aktywność". Pokazuje wszystkie dni (dni bez aktywności są wyszarzone), liczy sumy za 30 dni (trucht km, rower km, siłownia min, podciągnięcia szt., pompki szt.) i wyświetla je w kafelkach podsumowania nad tabelą.
+- **`renderActivityTable()`** — tabela aktywności fizycznych w zakładce "Aktywność". Pokazuje wszystkie dni (dni bez aktywności są wyszarzone), liczy sumy za 30 dni (trucht km, rower km, siłownia min, podciągnięcia szt., pompki szt., Roller AB szt.) i wyświetla je w kafelkach podsumowania nad tabelą.
+
+- **`renderActivityCalendar()`** — kalendarz **bieżącego miesiąca** w zakładce "Aktywność" (siatka 7 kolumn, poniedziałek pierwszy). Każdy kafelek dnia pokazuje **zawsze wszystkie 6 aktywności w stałej kolejności** (ikona + wartość) na podstawie stałej `CALENDAR_ACTIVITIES`; brak danej aktywności renderuje się jako wyszarzone „–" (klasa `.cal-chip.empty`). Źródło danych: `allHistoryEntries ?? weightEntries` (bieżący miesiąc mieści się w 30-dniowej synchronizacji). Klik w dzień (`selectActivityDay(date)`) wczytuje ten dzień do formularza aktywności u góry zakładki. Ikony renderują się przez `lucide.createIcons()` wołane po każdym renderze `updateUI`.
 
 
 - **`renderChart()`** — wykres słupkowo-liniowy (Chart.js) z podwójną osią Y: waga na lewej (`y`), kalorie netto i spalone na prawej (`y1`). Skala wagi jest przycinana do zakresu danych ±2 kg, żeby zmiany były czytelne.

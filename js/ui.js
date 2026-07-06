@@ -55,6 +55,7 @@ function fillActivityFormForDate(date) {
 function updateUI() {
     renderTable();
     renderActivityTable();
+    renderActivityCalendar();
     renderChart();
     renderCaloriesVsWeight();
     renderCaloriesVsWeight3();
@@ -216,6 +217,81 @@ function renderActivityTable() {
         </tr>`;
     }).join('');
 }
+
+// Kalendarz aktywności (zakładka 2) — kafelek dnia z miniaturkami wszystkich 6 aktywności.
+const CALENDAR_ACTIVITIES = [
+    { field: 'trucht_km',     icon: 'footprints',   color: 'text-blue-400' },
+    { field: 'rower_km',      icon: 'bike',         color: 'text-green-400' },
+    { field: 'silownia_min',  icon: 'timer',        color: 'text-purple-400' },
+    { field: 'podciagniecia', icon: 'chevrons-up',  color: 'text-amber-400' },
+    { field: 'pompki',        icon: 'chevrons-down', color: 'text-rose-400' },
+    { field: 'roller_ab',     icon: 'circle-dot',   color: 'text-cyan-400' },
+];
+
+const CALENDAR_MONTH_NAMES = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec',
+    'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
+
+// Krótki format liczby: całkowite bez miejsc po przecinku, ułamki do 1 miejsca.
+function calFmt(v) {
+    return Number.isInteger(v) ? String(v) : String(Math.round(v * 10) / 10);
+}
+
+function renderActivityCalendar() {
+    const grid = document.getElementById('calendarGrid');
+    if (!grid) return;
+
+    // Zawsze bieżący miesiąc.
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+
+    const label = document.getElementById('calendarMonthLabel');
+    if (label) label.textContent = `${CALENDAR_MONTH_NAMES[month]} ${year}`;
+
+    // Kalendarz pokazuje wszystko co jest w pamięci: domyślnie 30 dni z bieżącej synchronizacji.
+    const source = allHistoryEntries ?? weightEntries;
+    const byDate = {};
+    source.forEach(e => { byDate[e.date] = e; });
+
+    const pad = n => String(n).padStart(2, '0');
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const offset = (new Date(year, month, 1).getDay() + 6) % 7; // poniedziałek = 0
+    const todayStr = now.toISOString().split('T')[0];
+
+    let cells = '';
+    for (let i = 0; i < offset; i++) cells += '<div class="cal-cell blank"></div>';
+
+    for (let d = 1; d <= daysInMonth; d++) {
+        const dateStr = `${year}-${pad(month + 1)}-${pad(d)}`;
+        const entry = byDate[dateStr];
+        let hasAny = false;
+        // Wszystkie ikony zawsze widoczne, w stałej kolejności; brak wartości = „–".
+        const chips = CALENDAR_ACTIVITIES.map(a => {
+            const v = entry && entry[a.field] ? entry[a.field] : 0;
+            const has = v > 0;
+            if (has) hasAny = true;
+            return `<span class="cal-chip${has ? '' : ' empty'}"><i data-lucide="${a.icon}" class="w-3 h-3 ${a.color}"></i>${has ? calFmt(v) : '–'}</span>`;
+        }).join('');
+
+        const cls = ['cal-cell'];
+        if (dateStr === todayStr) cls.push('today');
+        if (!hasAny) cls.push('no-activity');
+        cells += `<div class="${cls.join(' ')}" onclick="selectActivityDay('${dateStr}')">
+            <div class="cal-day">${d}</div>
+            <div class="cal-acts">${chips}</div>
+        </div>`;
+    }
+    grid.innerHTML = cells;
+}
+
+// Klik w dzień kalendarza — wczytuje ten dzień do formularza aktywności u góry zakładki.
+window.selectActivityDay = (dateStr) => {
+    const input = document.getElementById('activityDate');
+    if (input) input.value = dateStr;
+    fillActivityFormForDate(dateStr);
+    showToast(`Wybrano ${dateStr}`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+};
 
 function showToast(msg) {
     const toast = document.getElementById('toast');
