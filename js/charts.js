@@ -189,7 +189,7 @@ function drawCaloriesVsWeight({ canvasId, warnId, windowDays, prevInstance }) {
                     label: 'Śr. spożyte kcal/dzień',
                     data: avgCalories,
                     borderColor: '#f2f54d',
-                    backgroundColor: 'rgba(244,63,94,0.08)',
+                    backgroundColor: '#f2f54d',
                     yAxisID: 'y1',
                     tension: 0.3,
                     pointRadius: 4,
@@ -199,7 +199,7 @@ function drawCaloriesVsWeight({ canvasId, warnId, windowDays, prevInstance }) {
                     label: 'Zmiana wagi (kg)',
                     data: weightChanges,
                     borderColor: '#f01066',
-                    backgroundColor: 'rgba(59,130,246,0.1)',
+                    backgroundColor: '#f01066',
                     yAxisID: 'y',
                     tension: 0.3,
                     pointRadius: 4,
@@ -215,8 +215,8 @@ function drawCaloriesVsWeight({ canvasId, warnId, windowDays, prevInstance }) {
                 tooltip: {
                     callbacks: {
                         label: (item) => item.datasetIndex === 0
-                            ? `Waga: ${item.raw > 0 ? '+' : ''}${item.raw} kg`
-                            : `Spożyte: ${item.raw} kcal/dzień`
+                            ? `Spożyte: ${item.raw} kcal/dzień`
+                            : `Waga: ${item.raw > 0 ? '+' : ''}${item.raw} kg`
                     }
                 }
             },
