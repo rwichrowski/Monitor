@@ -56,6 +56,7 @@ function updateUI() {
     renderTable();
     renderActivityTable();
     renderActivityCalendar();
+    renderActivityProgress();
     renderChart();
     renderCaloriesVsWeight();
     renderCaloriesVsWeight3();

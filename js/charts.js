@@ -74,9 +74,9 @@ function renderChart() {
 }
 
 async function loadFullHistory() {
-    const btn = document.getElementById('loadHistoryBtn');
-    btn.disabled = true;
-    btn.textContent = 'Ładowanie…';
+    const btns = ['loadHistoryBtn', 'loadHistoryBtn2']
+        .map(id => document.getElementById(id)).filter(Boolean);
+    btns.forEach(b => { b.disabled = true; b.textContent = 'Ładowanie…'; });
     try {
         const uid = (typeof userId !== 'undefined') ? userId : currentUser.uid;
         const snap = await db.collection('artifacts').doc(appId)
@@ -85,16 +85,207 @@ async function loadFullHistory() {
             .orderBy('date')
             .get();
         allHistoryEntries = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        btn.textContent = `Załadowano (${allHistoryEntries.length} wpisów)`;
+        btns.forEach(b => { b.textContent = `Załadowano (${allHistoryEntries.length} wpisów)`; });
         renderCaloriesVsWeight();
         renderCaloriesVsWeight3();
+        renderActivityProgress();
     } catch (e) {
-        btn.disabled = false;
-        btn.textContent = 'Załaduj pełną historię';
+        btns.forEach(b => { b.disabled = false; b.textContent = 'Załaduj pełną historię'; });
         console.error(e);
     }
 }
 window.loadFullHistory = loadFullHistory;
+
+// ── Postęp aktywności i cele ──────────────────────────────────────────────
+// Konfiguracja 6 śledzonych aktywności: pole w Firestore, etykieta, jednostka,
+// kolor wykresu i domyślny cel miesięczny (nadpisywalny przez użytkownika).
+const PROGRESS_ACTIVITIES = [
+    { field: 'trucht_km',     label: 'Trucht',        unit: 'km',   color: '#60a5fa', defaultGoal: 40 },
+    { field: 'rower_km',      label: 'Rower',         unit: 'km',   color: '#4ade80', defaultGoal: 100 },
+    { field: 'silownia_min',  label: 'Siłownia',      unit: 'min',  color: '#c084fc', defaultGoal: 600 },
+    { field: 'podciagniecia', label: 'Podciągnięcia', unit: 'szt.', color: '#fbbf24', defaultGoal: 300 },
+    { field: 'pompki',        label: 'Pompki',        unit: 'szt.', color: '#fb7185', defaultGoal: 1000 },
+    { field: 'roller_ab',     label: 'Roller AB',     unit: 'szt.', color: '#22d3ee', defaultGoal: 300 },
+];
+
+const PROGRESS_MONTHS_SHORT = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze',
+    'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
+
+function getActivityGoals() {
+    try { return JSON.parse(localStorage.getItem('activityGoals')) || {}; }
+    catch { return {}; }
+}
+
+function getActivityGoal(field) {
+    const goals = getActivityGoals();
+    if (goals[field] != null) return goals[field];
+    const cfg = PROGRESS_ACTIVITIES.find(a => a.field === field);
+    return cfg ? cfg.defaultGoal : 0;
+}
+
+// Zapis celu miesięcznego dla aktualnie wybranej aktywności do localStorage.
+window.saveActivityGoal = () => {
+    const input = document.getElementById('progressGoal');
+    const val = parseFloat(input.value);
+    const goals = getActivityGoals();
+    if (!isNaN(val) && val > 0) goals[progressActivity] = val;
+    else delete goals[progressActivity];
+    localStorage.setItem('activityGoals', JSON.stringify(goals));
+    renderActivityProgress();
+};
+
+window.selectProgressActivity = (field) => {
+    progressActivity = field;
+    renderActivityProgress();
+};
+
+// Ciągły zakres miesięcy 'YYYY-MM' od startYM do endYM włącznie (z zerami w lukach).
+function monthRange(startYM, endYM) {
+    const res = [];
+    let [y, m] = startYM.split('-').map(Number);
+    const [ey, em] = endYM.split('-').map(Number);
+    while (y < ey || (y === ey && m <= em)) {
+        res.push(`${y}-${String(m).padStart(2, '0')}`);
+        if (++m > 12) { m = 1; y++; }
+    }
+    return res;
+}
+
+// Wykres postępu wybranej aktywności: słupki = suma miesięczna (ilość),
+// linia = średnia na trening (intensywność), przerywana linia = cel miesięczny.
+// Źródło: allHistoryEntries (pełna historia) lub weightEntries (30 dni).
+function renderActivityProgress() {
+    const canvas = document.getElementById('activityProgressChart');
+    if (!canvas) return;
+    const cfg = PROGRESS_ACTIVITIES.find(a => a.field === progressActivity) || PROGRESS_ACTIVITIES[0];
+
+    // Zakładki wyboru aktywności — aktywna podświetlona kolorem aktywności.
+    const tabsEl = document.getElementById('progressActivityTabs');
+    if (tabsEl) {
+        tabsEl.innerHTML = PROGRESS_ACTIVITIES.map(a => {
+            const active = a.field === progressActivity;
+            return `<button onclick="selectProgressActivity('${a.field}')"
+                class="px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${active ? 'text-slate-900' : 'text-slate-400 bg-slate-800 hover:bg-slate-700'}"
+                style="${active ? `background:${a.color}` : ''}">${a.label}</button>`;
+        }).join('');
+    }
+
+    // Pole celu (nie nadpisuj podczas edycji) + jednostka.
+    const goal = getActivityGoal(cfg.field);
+    const goalInput = document.getElementById('progressGoal');
+    if (goalInput && document.activeElement !== goalInput) goalInput.value = goal || '';
+    const unitEl = document.getElementById('progressUnit');
+    if (unitEl) unitEl.textContent = cfg.unit;
+
+    // Agregacja miesięczna: suma i liczba dni z aktywnością (dla średniej).
+    const source = allHistoryEntries ?? weightEntries;
+    const months = {};
+    const dates = [];
+    source.forEach(e => {
+        if (!e.date) return;
+        dates.push(e.date);
+        const v = e[cfg.field] || 0;
+        if (v <= 0) return;
+        const m = e.date.slice(0, 7);
+        if (!months[m]) months[m] = { sum: 0, days: 0 };
+        months[m].sum += v;
+        months[m].days += 1;
+    });
+
+    const ctx = canvas.getContext('2d');
+    if (activityProgressInstance) activityProgressInstance.destroy();
+
+    const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const tickColor = isDark ? '#94a3b8' : '#64748b';
+
+    const nowYM = new Date().toISOString().slice(0, 7);
+
+    // Aktualizacja kafelków bieżącego miesiąca.
+    const curr = months[nowYM];
+    const currSum = curr ? curr.sum : 0;
+    const currVal = document.getElementById('progressCurrentVal');
+    const currSub = document.getElementById('progressCurrentSub');
+    const pctEl = document.getElementById('progressPct');
+    const barEl = document.getElementById('progressBar');
+    if (currVal) currVal.textContent = `${calFmt(currSum)} ${cfg.unit}`;
+    if (currSub) currSub.textContent = curr ? `${curr.days} ${curr.days === 1 ? 'trening' : 'treningi/-ów'}` : 'brak treningów';
+    if (pctEl && barEl) {
+        if (goal > 0) {
+            const pct = Math.round((currSum / goal) * 100);
+            pctEl.textContent = `${pct}%`;
+            barEl.style.width = `${Math.min(pct, 100)}%`;
+            const reached = pct >= 100;
+            pctEl.className = `text-lg font-bold leading-tight ${reached ? 'text-green-400' : 'text-amber-400'}`;
+            barEl.className = `h-full rounded-full transition-all ${reached ? 'bg-green-500' : 'bg-amber-500'}`;
+        } else {
+            pctEl.textContent = '—';
+            pctEl.className = 'text-lg font-bold leading-tight text-slate-400';
+            barEl.style.width = '0%';
+        }
+    }
+
+    if (!dates.length) {
+        activityProgressInstance = null;
+        return;
+    }
+
+    // Ciągły zakres miesięcy od najstarszego wpisu do bieżącego miesiąca.
+    dates.sort();
+    const startYM = dates[0].slice(0, 7);
+    const keys = monthRange(startYM < nowYM ? startYM : nowYM, nowYM);
+
+    const labels = keys.map(k => {
+        const [y, m] = k.split('-');
+        return `${PROGRESS_MONTHS_SHORT[+m - 1]} ${y.slice(2)}`;
+    });
+    const totals = keys.map(k => months[k] ? +months[k].sum.toFixed(1) : 0);
+
+    const datasets = [
+        {
+            type: 'bar',
+            label: `Suma / mies. (${cfg.unit})`,
+            data: totals,
+            backgroundColor: cfg.color + '99',
+            borderColor: cfg.color,
+            borderWidth: 1,
+            yAxisID: 'y',
+            order: 3
+        }
+    ];
+    if (goal > 0) {
+        datasets.push({
+            type: 'line',
+            label: `Cel (${calFmt(goal)} ${cfg.unit})`,
+            data: labels.map(() => goal),
+            borderColor: '#f59e0b',
+            borderDash: [6, 4],
+            borderWidth: 2,
+            pointRadius: 0,
+            yAxisID: 'y',
+            order: 2
+        });
+    }
+
+    activityProgressInstance = new Chart(ctx, {
+        data: { labels, datasets },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            scales: {
+                y: {
+                    type: 'linear',
+                    position: 'left',
+                    beginAtZero: true,
+                    title: { display: true, text: `Suma (${cfg.unit})`, color: tickColor },
+                    ticks: { color: tickColor }
+                },
+                x: { ticks: { color: tickColor } }
+            }
+        }
+    });
+}
+window.renderActivityProgress = renderActivityProgress;
 
 function renderCaloriesVsWeight() {
     caloriesWeightInstance = drawCaloriesVsWeight({
