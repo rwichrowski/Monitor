@@ -71,19 +71,52 @@ function renderDashboard() {
     if (!el || !weightEntries.length) return;
 
     const latest = weightEntries[weightEntries.length - 1];
-    const prevEntry = weightEntries.length > 1 ? weightEntries[weightEntries.length - 2] : null;
 
-    // Tile 1: Aktualna waga
-    document.getElementById('dash-weight').textContent = latest.weight.toFixed(1);
+    // Tile 1: Aktualna waga — średnia krocząca 3-dniowa (ta sama wartość, którą
+    // pokazuje popup wykresu 3-dniowego dla dziś), porównana do takiej samej
+    // średniej sprzed miesiąca (a nie do dnia wczorajszego).
+    const WEIGHT_AVG_WINDOW = 3;
+    const weightSource = allHistoryEntries ?? weightEntries;
+    const byWeightDate = {};
+    weightSource.forEach(e => { if (e.weight) byWeightDate[e.date] = e.weight; });
+
+    const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    // Średnia z dostępnych pomiarów w oknie [anchor−(WEIGHT_AVG_WINDOW−1) … anchor],
+    // jak w wykresie. Gdy okno jest puste (np. dane sprzed miesiąca wypadają poza
+    // 30-dniową synchronizacją), bierze najbliższy pomiar w promieniu ±5 dni.
+    const avgWeightAt = (anchor) => {
+        let sum = 0, n = 0;
+        for (let k = 0; k < WEIGHT_AVG_WINDOW; k++) {
+            const d = new Date(anchor); d.setDate(d.getDate() - k);
+            const w = byWeightDate[isoOf(d)];
+            if (w) { sum += w; n++; }
+        }
+        if (n) return sum / n;
+        for (let k = 1; k <= 5; k++) {
+            for (const s of [-k, k]) {
+                const d = new Date(anchor); d.setDate(d.getDate() + s);
+                const w = byWeightDate[isoOf(d)];
+                if (w) return w;
+            }
+        }
+        return null;
+    };
+
+    const now = new Date(); now.setHours(0, 0, 0, 0);
+    const monthAgo = new Date(now); monthAgo.setMonth(monthAgo.getMonth() - 1);
+    const currentAvg = avgWeightAt(now);
+    const monthAgoAvg = avgWeightAt(monthAgo);
+
+    document.getElementById('dash-weight').textContent = (currentAvg ?? latest.weight).toFixed(1);
     const deltaEl = document.getElementById('dash-weight-delta');
-    if (prevEntry) {
-        const delta = latest.weight - prevEntry.weight;
+    if (currentAvg !== null && monthAgoAvg !== null) {
+        const delta = currentAvg - monthAgoAvg;
         const sign = delta > 0 ? '+' : '';
         const color = delta < 0 ? 'text-green-400' : delta > 0 ? 'text-red-400' : 'text-slate-400';
-        deltaEl.textContent = `${sign}${delta.toFixed(1)} kg vs ${prevEntry.date}`;
+        deltaEl.textContent = `${sign}${delta.toFixed(1)} kg vs mies. temu (${monthAgoAvg.toFixed(1)} kg)`;
         deltaEl.className = `text-xs mt-2 ${color}`;
     } else {
-        deltaEl.textContent = 'pierwszy wpis';
+        deltaEl.textContent = 'brak danych sprzed miesiąca';
         deltaEl.className = 'text-xs mt-2 opacity-40';
     }
 
