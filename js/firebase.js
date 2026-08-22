@@ -48,6 +48,18 @@ const startSync = () => {
             ...doc.data()
         }));
         weightEntries.sort((a, b) => new Date(a.date) - new Date(b.date));
+
+        // Jeśli pełna historia jest załadowana, wsyć w nią świeże okno 30 dni z migawki,
+        // żeby karta "Postęp i cele" (czytająca z allHistoryEntries) odświeżała się na żywo.
+        // Migawka jest autorytatywna dla dat >= cutoffDate — usuwamy stare wpisy z tego
+        // zakresu (łapiąc też usunięcia dnia) i doklejamy aktualne.
+        if (allHistoryEntries) {
+            allHistoryEntries = allHistoryEntries
+                .filter(e => e.date < cutoffDate)
+                .concat(weightEntries)
+                .sort((a, b) => new Date(a.date) - new Date(b.date));
+        }
+
         updateUI();
     }, (error) => {
         console.error("Firestore error:", error);

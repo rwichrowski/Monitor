@@ -49,7 +49,7 @@ Skopiuj `config.example.js` do `config.js` i uzupełnij wartości z Firebase Con
 
 - **`initFirebase()`** — inicjuje połączenie z Firebase, loguje użytkownika anonimowo (`signInAnonymously`) i w callbacku `onAuthStateChanged` uruchamia `startSync()`. Anonimowe auth to celowy wybór: spełnia reguły Firestore wymagające uwierzytelnienia, a jednocześnie nie wymaga rejestracji. Tożsamością danych nie jest jednak anonimowy `uid`, lecz stały `userId` z `config.js` — patrz "Konfiguracja Firebase".
 
-- **`startSync()`** — zakłada nasłuchiwacz `onSnapshot` na kolekcję Firestore ograniczoną do ostatnich 30 dni (`where('date', '>=', cutoff)`). Każda zmiana w bazie (lokalnie lub z innego urządzenia) automatycznie odświeża UI bez konieczności odświeżania strony.
+- **`startSync()`** — zakłada nasłuchiwacz `onSnapshot` na kolekcję Firestore ograniczoną do ostatnich 30 dni (`where('date', '>=', cutoff)`). Każda zmiana w bazie (lokalnie lub z innego urządzenia) automatycznie odświeża UI bez konieczności odświeżania strony. Jeśli `allHistoryEntries` jest załadowane (pełna historia), migawka **wsiąka też w nie**: wpisy z zakresu `>= cutoffDate` są zastępowane świeżym oknem 30 dni (co łapie również usunięcia dnia), dzięki czemu karta „Postęp i cele" odświeża się na żywo także w trybie pełnej historii.
   - Ścieżka danych: `artifacts/weight-tracker-cloud/users/{uid}/weights/{date}`, gdzie `{uid}` to `userId` z configu (lub anonimowy `uid` jako fallback).
   - `{date}` jest ID dokumentu (format `YYYY-MM-DD`), co umożliwia upsert przez `.set()` — ten sam dzień zawsze nadpisuje poprzedni wpis.
 
@@ -87,6 +87,12 @@ Skopiuj `config.example.js` do `config.js` i uzupełnij wartości z Firebase Con
 
 - **`renderActivityCalendar()`** — kalendarz **bieżącego miesiąca** w zakładce "Aktywność" (siatka 7 kolumn, poniedziałek pierwszy). Każdy kafelek dnia pokazuje **zawsze wszystkie 6 aktywności w stałej kolejności** (ikona + wartość) na podstawie stałej `CALENDAR_ACTIVITIES`; brak danej aktywności renderuje się jako wyszarzone „–" (klasa `.cal-chip.empty`). Źródło danych: `allHistoryEntries ?? weightEntries` (bieżący miesiąc mieści się w 30-dniowej synchronizacji). Klik w dzień (`selectActivityDay(date)`) wczytuje ten dzień do formularza aktywności u góry zakładki. Ikony renderują się przez `lucide.createIcons()` wołane po każdym renderze `updateUI`.
 
+- **`renderActivityProgress()`** — karta „Postęp i cele" (zakładka „Aktywność"), inspirowana **Loop Habit Tracker**. Dla wybranej aktywności (`progressActivity`, zakładki z `PROGRESS_ACTIVITIES`) rysuje dwa wykresy: **Score** (siła nawyku) oraz **Historię** z przełącznikiem okresu (`progressPeriod`: `day`/`week`/`month`/`year`, stała `PROGRESS_PERIODS`). Aktualizuje trzy kafelki: cel dzienny (input `#progressGoal`), Score (`%` + delta pp/30 dni), suma bieżącego miesiąca. Źródło danych: `allHistoryEntries ?? weightEntries`. Orkiestruje pomocnicze funkcje `dailyTotals`, `computeScoreSeries`, `computeHistory`. Wołana z `updateUI()` i po `loadFullHistory()`.
+  - **Score** = wygładzona średnia wykładnicza (EMA, `SCORE_MULT = 0.5^(1/13)`, półtrwanie ~13 dni) dziennej **proporcji celu**: `frac = min(value/celDzienny, 1)` (ucięta do 1). Bez celu dziennego dzień liczy się binarnie (`value > 0 → 1`). Aktywności ilościowe (km/min/powt.) nie są zerojedynkowe jak nawyki w Loop, więc „dzień zrobiony" mierzymy proporcją dziennego celu. Pełna seria liczona jest po **ciągłym** zakresie dni (luki = 0), więc bez `loadFullHistory()` (30 dni) najwcześniejsze punkty są rozgrzewką EMA od 0.
+  - **Cel dzienny** trzymany per aktywność w `localStorage` pod kluczem `activityDailyGoals` (`getActivityDailyGoal`, zapis przez `persistDailyGoal`); domyślne wartości w `PROGRESS_ACTIVITIES[].defaultDailyGoal`. Formularz ma **dwa zsynchronizowane pola**: dzienne (`#progressGoal` → `saveActivityDailyGoal`) i miesięczne (`#progressMonthlyGoal` → `saveActivityMonthlyGoal`), przeliczane w obie strony przez stałą `GOAL_MONTH_DAYS = 30` (miesiąc przybliżony do 30 dni). Źródłem prawdy jest zawsze cel dzienny — miesięczny to `dzienny × 30`; render odświeża oba pola (pomijając to aktualnie edytowane). Zmiana widoku okresu: `selectProgressPeriod`; zmiana aktywności: `selectProgressActivity`.
+  - **Historia** (`computeHistory`) agreguje sumy per okres i dokłada przerywaną **linię celu** = cel dzienny × liczba dni w słupku (dzień = ×1, tydzień = ×7, miesiąc = ×dni miesiąca, rok = ×dni roku). `day` pokazuje ostatnie 90 dni, `week` ostatnie 26 tygodni (poniedziałek pierwszy), `month`/`year` pełny ciągły zakres.
+  - Dwie instancje Chart.js: `scoreChartInstance` (linia Score, canvas `#activityScoreChart`) i `activityProgressInstance` (słupki historii, canvas `#activityProgressChart`) — obie niszczone i tworzone od nowa przy każdym renderze.
+
 
 - **`renderChart()`** — wykres słupkowo-liniowy (Chart.js) z podwójną osią Y: waga na lewej (`y`), kalorie netto i spalone na prawej (`y1`). Skala wagi jest przycinana do zakresu danych ±2 kg, żeby zmiany były czytelne.
 
@@ -100,7 +106,7 @@ Skopiuj `config.example.js` do `config.js` i uzupełnij wartości z Firebase Con
 
 - **`loadFullHistory()`** — jednorazowo pobiera całą kolekcję `weights` (bez limitu 30 dni), zapisuje do `allHistoryEntries` i przerysowuje oba wykresy średniej kroczącej (`renderCaloriesVsWeight()` + `renderCaloriesVsWeight3()`). Wywoływana przyciskiem w karcie wykresu 7-dniowego.
 
-- **`allHistoryEntries`** — pełna historia wpisów ładowana na żądanie; `null` dopóki użytkownik nie kliknie "Załaduj pełną historię". Domyślnie wykresy korzystają z 30-dniowego `weightEntries`.
+- **`allHistoryEntries`** — pełna historia wpisów ładowana na żądanie; `null` dopóki użytkownik nie kliknie "Załaduj pełną historię". Domyślnie wykresy korzystają z 30-dniowego `weightEntries`. Gdy jest już załadowane, `onSnapshot` w `startSync()` utrzymuje je aktualnym scalając świeże okno 30 dni przy każdej zmianie (patrz `startSync()`), więc nie starzeje się po nowych zapisach.
 
 ### Pozostałe
 
