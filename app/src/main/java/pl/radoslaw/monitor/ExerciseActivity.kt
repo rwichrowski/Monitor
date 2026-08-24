@@ -40,11 +40,14 @@ class ExerciseActivity : AppCompatActivity() {
         val colorRes: Int
     )
 
+    // Klucze i kroki muszą odpowiadać polom zapisywanym przez aplikację webową
+    // (C:\git\Monitor\js\firebase.js: saveActivity) — inaczej wpisy z Androida i weba
+    // trafiają w różne miejsca i się nie synchronizują.
     private val exercises = listOf(
-        Exercise("pullups", "Drążek", "powt.", 1, R.drawable.ic_pullup, R.color.verdigris),
-        Exercise("gymMinutes", "Siłownia", "min", 5, R.drawable.ic_stopwatch, R.color.terracotta),
-        Exercise("pushups", "Pompki", "powt.", 25, R.drawable.ic_pushup, R.color.ochre_deep),
-        Exercise("abroller", "Roller AB", "powt.", 10, R.drawable.ic_abwheel, R.color.verdigris_dark)
+        Exercise("podciagniecia", "Drążek", "powt.", 5, R.drawable.ic_pullup, R.color.verdigris),
+        Exercise("silownia_min", "Siłownia", "min", 15, R.drawable.ic_stopwatch, R.color.terracotta),
+        Exercise("pompki", "Pompki", "powt.", 25, R.drawable.ic_pushup, R.color.ochre_deep),
+        Exercise("roller_ab", "Roller AB", "powt.", 5, R.drawable.ic_abwheel, R.color.verdigris_dark)
     )
 
     private val values = HashMap<String, Int>()
@@ -327,10 +330,12 @@ class ExerciseActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    // Ten sam dokument co WeightActivity (kolekcja "weights") — merge:true w saveEntry()
+    // dopisuje pola ćwiczeń bez nadpisywania wagi/kalorii, zgodnie ze schematem webu.
     private fun activitiesRef() = db
         .collection("artifacts").document(appId)
         .collection("users").document(userId)
-        .collection("activities")
+        .collection("weights")
 
     private fun showToast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 }
