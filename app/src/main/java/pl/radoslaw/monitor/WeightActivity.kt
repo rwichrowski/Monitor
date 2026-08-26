@@ -9,23 +9,23 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
-import android.view.Menu
-import android.view.MenuItem
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import pl.radoslaw.monitor.databinding.ActivityWeightBinding
 import java.time.LocalDate
 import java.util.Calendar
 
-class WeightActivity : AppCompatActivity() {
+class WeightActivity : SwipeNavActivity() {
 
     private lateinit var binding: ActivityWeightBinding
 
@@ -40,31 +40,57 @@ class WeightActivity : AppCompatActivity() {
     private var cachedEntries: List<Triple<String, Double, Long?>> = emptyList()
     private var initialPrefillDone = false
 
+    /** Aktywny listener Firestore — odpinany w onStop, wpinany z powrotem w onStart. */
+    private var registration: ListenerRegistration? = null
+
+    /** Data wpisana automatycznie; pozwala odróżnić ją od daty wybranej ręcznie. */
+    private var autoFilledDate: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityWeightBinding.inflate(layoutInflater)
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
 
-        binding.etDate.setText(LocalDate.now().toString())
+        setDate(LocalDate.now().toString(), auto = true)
         binding.etDate.setOnClickListener { showDatePicker() }
         binding.btnSave.setOnClickListener { saveEntry() }
 
-        signInAndListen()
+        binding.swipeRefresh.setColorSchemeColors(ContextCompat.getColor(this, R.color.verdigris))
+        binding.swipeRefresh.setProgressBackgroundColorSchemeColor(
+            ContextCompat.getColor(this, R.color.bone)
+        )
+        binding.swipeRefresh.setOnRefreshListener { refreshFromServer() }
+
         requestNotificationPermission()
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.menu_weight, menu)
-        return true
+    /**
+     * Wejście na ekran (także powrót z tła) wpina listener od nowa, więc aplikacja
+     * nie wymaga restartu, żeby pokazać aktualne dane.
+     */
+    override fun onStart() {
+        super.onStart()
+        val today = LocalDate.now().toString()
+        if (binding.etDate.text.toString() == autoFilledDate && autoFilledDate != today) {
+            setDate(today, auto = true)
+            prefillFormForDate(today)
+        }
+        signInAndListen()
     }
 
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        if (item.itemId == R.id.action_open_exercise) {
-            startActivity(Intent(this, ExerciseActivity::class.java))
-            return true
-        }
-        return super.onOptionsItemSelected(item)
+    override fun onStop() {
+        super.onStop()
+        registration?.remove()
+        registration = null
+    }
+
+    // ---------- Nawigacja gestem ----------
+
+    override fun onSwipeLeft() {
+        startActivity(Intent(this, ExerciseActivity::class.java))
+        @Suppress("DEPRECATION")
+        overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left)
     }
 
     // ---------- Daily reminders (weight / kcal) ----------
@@ -112,6 +138,11 @@ class WeightActivity : AppCompatActivity() {
 
     // ---------- Form ----------
 
+    private fun setDate(date: String, auto: Boolean) {
+        binding.etDate.setText(date)
+        autoFilledDate = if (auto) date else null
+    }
+
     private fun showDatePicker() {
         val current = binding.etDate.text.toString().let {
             runCatching { LocalDate.parse(it) }.getOrDefault(LocalDate.now())
@@ -121,7 +152,7 @@ class WeightActivity : AppCompatActivity() {
         }
         DatePickerDialog(this, { _, y, m, d ->
             val picked = LocalDate.of(y, m + 1, d).toString()
-            binding.etDate.setText(picked)
+            setDate(picked, auto = false)
             prefillFormForDate(picked)
         }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
     }
@@ -148,7 +179,10 @@ class WeightActivity : AppCompatActivity() {
         }
         auth.signInAnonymously()
             .addOnSuccessListener { listenToEntries() }
-            .addOnFailureListener { showToast("Błąd połączenia z Firebase") }
+            .addOnFailureListener {
+                binding.swipeRefresh.isRefreshing = false
+                showToast("Błąd połączenia z Firebase")
+            }
     }
 
     private fun saveEntry() {
@@ -173,24 +207,50 @@ class WeightActivity : AppCompatActivity() {
             .addOnFailureListener { showToast("Błąd zapisu") }
     }
 
-    private fun listenToEntries() {
+    private fun entriesQuery(): Query {
         val cutoff = LocalDate.now().minusDays(30).toString()
-        weightsRef()
+        return weightsRef()
             .whereGreaterThanOrEqualTo("date", cutoff)
             .orderBy("date", Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, _ ->
-                cachedEntries = snapshot?.documents?.mapNotNull { doc ->
-                    val date = doc.getString("date") ?: return@mapNotNull null
-                    val weight = doc.getDouble("weight") ?: return@mapNotNull null
-                    Triple(date, weight, doc.getLong("calories"))
-                } ?: emptyList()
+    }
 
-                if (!initialPrefillDone && snapshot != null) {
-                    initialPrefillDone = true
-                    prefillFormForDate(binding.etDate.text.toString())
-                }
-                renderList(cachedEntries)
+    private fun listenToEntries() {
+        registration?.remove()
+        registration = entriesQuery().addSnapshotListener { snapshot, _ ->
+            if (snapshot != null) applyDocuments(snapshot.documents)
+            binding.swipeRefresh.isRefreshing = false
+        }
+    }
+
+    /** Gest w dół — wymusza odczyt z serwera, z pominięciem lokalnej pamięci podręcznej. */
+    private fun refreshFromServer() {
+        if (auth.currentUser == null) {
+            signInAndListen()
+            return
+        }
+        entriesQuery().get(Source.SERVER)
+            .addOnSuccessListener { snapshot ->
+                applyDocuments(snapshot.documents)
+                binding.swipeRefresh.isRefreshing = false
             }
+            .addOnFailureListener {
+                binding.swipeRefresh.isRefreshing = false
+                showToast(getString(R.string.refresh_failed))
+            }
+    }
+
+    private fun applyDocuments(documents: List<DocumentSnapshot>) {
+        cachedEntries = documents.mapNotNull { doc ->
+            val date = doc.getString("date") ?: return@mapNotNull null
+            val weight = doc.getDouble("weight") ?: return@mapNotNull null
+            Triple(date, weight, doc.getLong("calories"))
+        }
+
+        if (!initialPrefillDone) {
+            initialPrefillDone = true
+            prefillFormForDate(binding.etDate.text.toString())
+        }
+        renderList(cachedEntries)
     }
 
     private fun renderList(entries: List<Triple<String, Double, Long?>>) {

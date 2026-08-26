@@ -4,6 +4,7 @@
 
     <string name="weight_screen_title">Dziennik wagi</string>
     <string name="weight_kicker">Dziennik · pomiary</string>
+    <string name="weight_swipe_hint">Przesuń w lewo → aktywność</string>
     <string name="weight_new_entry">Nowy wpis</string>
     <string name="weight_date">Data</string>
     <string name="weight_kg">Waga (kg)</string>
@@ -17,16 +18,19 @@
     <!-- Activity / training log -->
     <string name="exercise_screen_title">Dziennik aktywności</string>
     <string name="exercise_kicker">Dziennik · trening</string>
+    <string name="exercise_swipe_hint">← Przesuń w prawo, aby wrócić</string>
     <string name="exercise_new_entry">Dodaj aktywność</string>
-    <string name="exercise_new_entry_sub">Strzałka w górę dolicza pełną serię</string>
+    <string name="exercise_new_entry_sub">[+] dolicza serię · dotknij liczby, aby wpisać</string>
     <string name="exercise_date">Data</string>
     <string name="exercise_save">Zapisz trening</string>
     <string name="exercise_update">Zaktualizuj trening</string>
     <string name="exercise_history">Historia</string>
     <string name="exercise_history_sub">Ostatnie 30 dni</string>
     <string name="exercise_empty">Brak treningów w tym okresie</string>
+    <string name="exercise_value_dialog_title">%s (%s)</string>
+    <string name="dialog_ok">OK</string>
+    <string name="dialog_cancel">Anuluj</string>
 
-
-    <string name="menu_open_exercise">Aktywność</string>
-    <string name="menu_open_weight">Waga</string>
+    <string name="refresh_done">Zaktualizowano</string>
+    <string name="refresh_failed">Brak połączenia — dane z pamięci podręcznej</string>
 </resources>

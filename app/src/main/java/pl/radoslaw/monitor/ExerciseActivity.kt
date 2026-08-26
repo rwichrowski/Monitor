@@ -3,24 +3,30 @@ package pl.radoslaw.monitor
 import android.app.DatePickerDialog
 import android.content.res.ColorStateList
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import pl.radoslaw.monitor.databinding.ActivityExerciseBinding
 import java.time.LocalDate
 import java.util.Calendar
+import kotlin.math.roundToLong
 
-class ExerciseActivity : AppCompatActivity() {
+class ExerciseActivity : SwipeNavActivity() {
 
     private lateinit var binding: ActivityExerciseBinding
 
@@ -30,12 +36,17 @@ class ExerciseActivity : AppCompatActivity() {
     private val userId = "radek"
     private val appId = "weight-tracker-cloud"
 
-    /** One trackable exercise: persisted [key], display [label]/[unit], stepper [step] and graphic. */
+    /**
+     * Jedno śledzone ćwiczenie: pole [key] w Firestore, etykieta [label]/[unit],
+     * krok steppera [step] i liczba miejsc po przecinku [decimals] (dystanse w km
+     * zapisujemy ułamkowo, powtórzenia i minuty całkowicie).
+     */
     private data class Exercise(
         val key: String,
         val label: String,
         val unit: String,
-        val step: Int,
+        val step: Double,
+        val decimals: Int,
         val iconRes: Int,
         val colorRes: Int
     )
@@ -44,31 +55,73 @@ class ExerciseActivity : AppCompatActivity() {
     // (C:\git\Monitor\js\firebase.js: saveActivity) — inaczej wpisy z Androida i weba
     // trafiają w różne miejsca i się nie synchronizują.
     private val exercises = listOf(
-        Exercise("podciagniecia", "Drążek", "powt.", 5, R.drawable.ic_pullup, R.color.verdigris),
-        Exercise("silownia_min", "Siłownia", "min", 15, R.drawable.ic_stopwatch, R.color.terracotta),
-        Exercise("pompki", "Pompki", "powt.", 25, R.drawable.ic_pushup, R.color.ochre_deep),
-        Exercise("roller_ab", "Roller AB", "powt.", 5, R.drawable.ic_abwheel, R.color.verdigris_dark)
+        Exercise("trucht_km", "Trucht", "km", 1.0, 1, R.drawable.ic_run, R.color.terracotta_dark),
+        Exercise("rower_km", "Rower", "km", 1.0, 1, R.drawable.ic_bike, R.color.ochre),
+        Exercise("silownia_min", "Siłownia", "min", 15.0, 0, R.drawable.ic_stopwatch, R.color.terracotta),
+        Exercise("podciagniecia", "Drążek", "powt.", 1.0, 0, R.drawable.ic_pullup, R.color.verdigris),
+        Exercise("pompki", "Pompki", "powt.", 25.0, 0, R.drawable.ic_pushup, R.color.ochre_deep),
+        Exercise("roller_ab", "Roller AB", "powt.", 10.0, 0, R.drawable.ic_abwheel, R.color.verdigris_dark)
     )
 
-    private val values = HashMap<String, Int>()
+    private val values = HashMap<String, Double>()
     private val valueViews = HashMap<String, TextView>()
 
-    private var cachedEntries: List<Pair<String, Map<String, Long>>> = emptyList()
+    private var cachedEntries: List<Pair<String, Map<String, Double>>> = emptyList()
+
+    /** Ostatnia zapisana waga — podstawa wyliczenia spalonych kalorii metodą MET. */
+    private var latestWeight: Double? = null
+
     private var initialPrefillDone = false
+    private var registration: ListenerRegistration? = null
+    private var autoFilledDate: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityExerciseBinding.inflate(layoutInflater)
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
-        binding.toolbar.setNavigationOnClickListener { finish() }
+        binding.toolbar.setNavigationOnClickListener { goBack() }
 
-        binding.etDate.setText(LocalDate.now().toString())
+        setDate(LocalDate.now().toString(), auto = true)
         binding.etDate.setOnClickListener { showDatePicker() }
         binding.btnSave.setOnClickListener { saveEntry() }
 
+        binding.swipeRefresh.setColorSchemeColors(ContextCompat.getColor(this, R.color.verdigris))
+        binding.swipeRefresh.setProgressBackgroundColorSchemeColor(
+            ContextCompat.getColor(this, R.color.bone)
+        )
+        binding.swipeRefresh.setOnRefreshListener { refreshFromServer() }
+
         buildStepperRows()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val today = LocalDate.now().toString()
+        if (binding.etDate.text.toString() == autoFilledDate && autoFilledDate != today) {
+            setDate(today, auto = true)
+            prefillFormForDate(today)
+        }
         signInAndListen()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        registration?.remove()
+        registration = null
+    }
+
+    // ---------- Nawigacja gestem ----------
+
+    override fun onSwipeRight() = goBack()
+
+    private fun goBack() = finish()
+
+    /** Powrót — gestem, strzałką czy przyciskiem systemowym — wysuwa ekran w prawo. */
+    override fun finish() {
+        super.finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(R.anim.slide_in_left, R.anim.slide_out_right)
     }
 
     // ---------- Stepper rows ----------
@@ -82,12 +135,12 @@ class ExerciseActivity : AppCompatActivity() {
         val monoMed = ResourcesCompat.getFont(this, R.font.dm_mono_medium)
 
         exercises.forEachIndexed { index, ex ->
-            values[ex.key] = 0
+            values[ex.key] = 0.0
 
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(if (index == 0) 0 else 14), 0, dp(14))
+                setPadding(0, dp(if (index == 0) 0 else 12), 0, dp(12))
             }
 
             // Graphic badge
@@ -95,23 +148,32 @@ class ExerciseActivity : AppCompatActivity() {
                 setImageResource(ex.iconRes)
                 background = ContextCompat.getDrawable(this@ExerciseActivity, R.drawable.badge_circle)
                 backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this@ExerciseActivity, ex.colorRes))
-                val pad = dp(11)
+                val pad = dp(9)
                 setPadding(pad, pad, pad, pad)
-                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
                 row.addView(this)
             }
 
-            // Label + step caption
+            // Label + unit caption
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    .apply { marginStart = dp(14) }
+                    .apply { marginStart = dp(12) }
 
                 TextView(this@ExerciseActivity).apply {
                     text = ex.label
                     typeface = fraunces
                     setTextColor(ink)
-                    textSize = 15f
+                    textSize = 14f
+                    addView(this)
+                }
+
+                TextView(this@ExerciseActivity).apply {
+                    text = ex.unit
+                    typeface = mono
+                    setTextColor(inkSoft)
+                    textSize = 10f
+                    letterSpacing = 0.08f
                     addView(this)
                 }
 
@@ -119,22 +181,25 @@ class ExerciseActivity : AppCompatActivity() {
             }
 
             // [-] stepper
-            row.addView(stepperKey("–", ink, fraunces) { adjust(ex.key, -ex.step) })
+            row.addView(stepperKey("–", ink, fraunces) { adjust(ex, -ex.step) })
 
-            // Value readout
+            // Value readout — dotknięcie pozwala wpisać dokładną wartość
             val valueView = TextView(this).apply {
-                text = "0"
+                text = format(0.0, ex.decimals)
                 typeface = monoMed
                 setTextColor(ink)
-                textSize = 22f
+                textSize = 20f
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(56), LinearLayout.LayoutParams.WRAP_CONTENT)
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(dp(62), LinearLayout.LayoutParams.WRAP_CONTENT)
+                setOnClickListener { showValueDialog(ex) }
             }
             valueViews[ex.key] = valueView
             row.addView(valueView)
 
             // [+] stepper — adds a full set at once
-            row.addView(stepperKey("+", ink, fraunces) { adjust(ex.key, ex.step) })
+            row.addView(stepperKey("+", ink, fraunces) { adjust(ex, ex.step) })
 
             container.addView(row)
 
@@ -164,23 +229,54 @@ class ExerciseActivity : AppCompatActivity() {
         background = ContextCompat.getDrawable(this@ExerciseActivity, R.drawable.stepper_btn)
         isClickable = true
         isFocusable = true
-        layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
+        layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
         setOnClickListener { onTap() }
     }
 
-    private fun adjust(key: String, delta: Int) {
-        val next = ((values[key] ?: 0) + delta).coerceAtLeast(0)
-        values[key] = next
-        valueViews[key]?.text = next.toString()
+    private fun adjust(ex: Exercise, delta: Double) {
+        setValue(ex, (values[ex.key] ?: 0.0) + delta)
     }
 
-    private fun setValue(key: String, value: Int) {
-        val v = value.coerceAtLeast(0)
-        values[key] = v
-        valueViews[key]?.text = v.toString()
+    private fun setValue(ex: Exercise, value: Double) {
+        val v = value.coerceAtLeast(0.0)
+        values[ex.key] = v
+        valueViews[ex.key]?.text = format(v, ex.decimals)
     }
+
+    /** Ręczne wpisanie wartości — kroki nie wystarczają przy dystansach w km. */
+    private fun showValueDialog(ex: Exercise) {
+        val input = EditText(this).apply {
+            inputType = if (ex.decimals > 0) {
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            } else {
+                InputType.TYPE_CLASS_NUMBER
+            }
+            typeface = ResourcesCompat.getFont(this@ExerciseActivity, R.font.dm_mono)
+            setText(format(values[ex.key] ?: 0.0, ex.decimals))
+            setSelection(text.length)
+            val pad = dp(20)
+            setPadding(pad, dp(12), pad, dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.exercise_value_dialog_title, ex.label, ex.unit))
+            .setView(input)
+            .setPositiveButton(R.string.dialog_ok) { _, _ ->
+                val parsed = input.text.toString().replace(',', '.').toDoubleOrNull()
+                if (parsed != null) setValue(ex, parsed)
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
+    }
+
+    private fun format(value: Double, decimals: Int): String =
+        if (decimals > 0) "%.${decimals}f".format(value) else value.roundToLong().toString()
 
     // ---------- Form ----------
+
+    private fun setDate(date: String, auto: Boolean) {
+        binding.etDate.setText(date)
+        autoFilledDate = if (auto) date else null
+    }
 
     private fun showDatePicker() {
         val current = binding.etDate.text.toString().let {
@@ -191,7 +287,7 @@ class ExerciseActivity : AppCompatActivity() {
         }
         DatePickerDialog(this, { _, y, m, d ->
             val picked = LocalDate.of(y, m + 1, d).toString()
-            binding.etDate.setText(picked)
+            setDate(picked, auto = false)
             prefillFormForDate(picked)
         }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
     }
@@ -199,7 +295,7 @@ class ExerciseActivity : AppCompatActivity() {
     private fun prefillFormForDate(dateStr: String) {
         val entry = cachedEntries.find { it.first == dateStr }
         exercises.forEach { ex ->
-            setValue(ex.key, (entry?.second?.get(ex.key) ?: 0L).toInt())
+            setValue(ex, entry?.second?.get(ex.key) ?: 0.0)
         }
         binding.btnSave.text = getString(
             if (entry != null) R.string.exercise_update else R.string.exercise_save
@@ -215,7 +311,10 @@ class ExerciseActivity : AppCompatActivity() {
         }
         auth.signInAnonymously()
             .addOnSuccessListener { listenToEntries() }
-            .addOnFailureListener { showToast("Błąd połączenia z Firebase") }
+            .addOnFailureListener {
+                binding.swipeRefresh.isRefreshing = false
+                showToast("Błąd połączenia z Firebase")
+            }
     }
 
     private fun saveEntry() {
@@ -224,43 +323,99 @@ class ExerciseActivity : AppCompatActivity() {
             showToast("Wybierz datę")
             return
         }
-        if (exercises.all { (values[it.key] ?: 0) == 0 }) {
+        if (exercises.all { (values[it.key] ?: 0.0) <= 0.0 }) {
             showToast("Dodaj choć jedno ćwiczenie")
             return
         }
 
-        val data = mutableMapOf<String, Any>(
+        val data = mutableMapOf<String, Any?>(
             "date" to date,
             "timestamp" to System.currentTimeMillis()
         )
-        exercises.forEach { data[it.key] = (values[it.key] ?: 0).toLong() }
+        // Web zapisuje null dla pustych pól — trzymamy ten sam kształt dokumentu.
+        exercises.forEach { ex ->
+            val v = values[ex.key] ?: 0.0
+            data[ex.key] = when {
+                v <= 0.0 -> null
+                ex.decimals > 0 -> v
+                else -> v.roundToLong()
+            }
+        }
+        val burned = burnedCalories()
+        data["burnedCalories"] = if (burned > 0L) burned else null
 
         activitiesRef().document(date).set(data, SetOptions.merge())
             .addOnSuccessListener { showToast("Zapisano!") }
             .addOnFailureListener { showToast("Błąd zapisu") }
     }
 
-    private fun listenToEntries() {
+    /**
+     * Spalone kalorie metodą MET — ta sama formuła co w webowym `calcBurnedCalories`
+     * (C:\git\Monitor\js\activity.js). Liczą się tylko trucht, rower i siłownia.
+     */
+    private fun burnedCalories(): Long {
+        val weight = latestWeight ?: FALLBACK_WEIGHT_KG
+        val trucht = values["trucht_km"] ?: 0.0
+        val rower = values["rower_km"] ?: 0.0
+        val silownia = values["silownia_min"] ?: 0.0
+
+        var total = 0L
+        if (trucht > 0.0) total += (MET_TRUCHT * weight * (trucht / (60.0 / 7.0))).roundToLong()
+        if (rower > 0.0) total += (MET_ROWER * weight * (rower / 18.0)).roundToLong()
+        if (silownia > 0.0) total += (MET_SILOWNIA * weight * (silownia / 60.0)).roundToLong()
+        return total
+    }
+
+    private fun entriesQuery(): Query {
         val cutoff = LocalDate.now().minusDays(30).toString()
-        activitiesRef()
+        return activitiesRef()
             .whereGreaterThanOrEqualTo("date", cutoff)
             .orderBy("date", Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, _ ->
-                cachedEntries = snapshot?.documents?.mapNotNull { doc ->
-                    val date = doc.getString("date") ?: return@mapNotNull null
-                    val map = exercises.associate { it.key to (doc.getLong(it.key) ?: 0L) }
-                    date to map
-                } ?: emptyList()
+    }
 
-                if (!initialPrefillDone && snapshot != null) {
-                    initialPrefillDone = true
-                    prefillFormForDate(binding.etDate.text.toString())
-                }
-                renderList(cachedEntries)
+    private fun listenToEntries() {
+        registration?.remove()
+        registration = entriesQuery().addSnapshotListener { snapshot, _ ->
+            if (snapshot != null) applyDocuments(snapshot.documents)
+            binding.swipeRefresh.isRefreshing = false
+        }
+    }
+
+    /** Gest w dół — wymusza odczyt z serwera, z pominięciem lokalnej pamięci podręcznej. */
+    private fun refreshFromServer() {
+        if (auth.currentUser == null) {
+            signInAndListen()
+            return
+        }
+        entriesQuery().get(Source.SERVER)
+            .addOnSuccessListener { snapshot ->
+                applyDocuments(snapshot.documents)
+                binding.swipeRefresh.isRefreshing = false
+            }
+            .addOnFailureListener {
+                binding.swipeRefresh.isRefreshing = false
+                showToast(getString(R.string.refresh_failed))
             }
     }
 
-    private fun renderList(entries: List<Pair<String, Map<String, Long>>>) {
+    private fun applyDocuments(documents: List<DocumentSnapshot>) {
+        cachedEntries = documents.mapNotNull { doc ->
+            val date = doc.getString("date") ?: return@mapNotNull null
+            val map = exercises.associate { it.key to (doc.getDouble(it.key) ?: 0.0) }
+            date to map
+        }
+        // Zapytanie jest posortowane malejąco po dacie, więc pierwszy wpis z wagą
+        // jest najświeższy — tak samo jak w webie (ostatni element rosnącej listy).
+        latestWeight = documents.firstNotNullOfOrNull { it.getDouble("weight") }
+
+        if (!initialPrefillDone) {
+            initialPrefillDone = true
+            prefillFormForDate(binding.etDate.text.toString())
+        }
+        renderList(cachedEntries)
+    }
+
+    private fun renderList(entries: List<Pair<String, Map<String, Double>>>) {
         val container = binding.listContainer
         container.removeAllViews()
 
@@ -270,7 +425,7 @@ class ExerciseActivity : AppCompatActivity() {
         val monoMed = ResourcesCompat.getFont(this, R.font.dm_mono_medium)
         val italic = ResourcesCompat.getFont(this, R.font.fraunces_italic)
 
-        val visible = entries.filter { (_, map) -> map.values.any { it > 0L } }
+        val visible = entries.filter { (_, map) -> map.values.any { it > 0.0 } }
 
         if (visible.isEmpty()) {
             TextView(this).apply {
@@ -300,30 +455,37 @@ class ExerciseActivity : AppCompatActivity() {
                 block.addView(this)
             }
 
-            val chips = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(8), 0, 0)
-                // wrap not supported by LinearLayout; rows are short enough to stay on one line
-            }
+            // Sześć aktywności nie mieści się w jednym wierszu — chipy łamiemy po trzy.
+            var chips: LinearLayout? = null
+            var inRow = 0
             exercises.forEach { ex ->
-                val v = map[ex.key] ?: 0L
-                if (v > 0L) {
-                    TextView(this).apply {
-                        text = "${ex.label} $v"
-                        typeface = monoMed
-                        setTextColor(ochreDeep)
-                        textSize = 11f
-                        background = ContextCompat.getDrawable(this@ExerciseActivity, R.drawable.pill_ochre)
-                        setPadding(dp(10), dp(4), dp(10), dp(5))
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { marginEnd = dp(8) }
-                        chips.addView(this)
+                val v = map[ex.key] ?: 0.0
+                if (v <= 0.0) return@forEach
+
+                if (chips == null || inRow == CHIPS_PER_ROW) {
+                    chips = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        setPadding(0, dp(8), 0, 0)
+                        block.addView(this)
                     }
+                    inRow = 0
+                }
+                inRow++
+
+                TextView(this).apply {
+                    text = "${ex.label} ${format(v, ex.decimals)} ${ex.unit}"
+                    typeface = monoMed
+                    setTextColor(ochreDeep)
+                    textSize = 11f
+                    background = ContextCompat.getDrawable(this@ExerciseActivity, R.drawable.pill_ochre)
+                    setPadding(dp(10), dp(4), dp(10), dp(5))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = dp(8) }
+                    chips?.addView(this)
                 }
             }
-            block.addView(chips)
             container.addView(block)
         }
     }
@@ -338,4 +500,12 @@ class ExerciseActivity : AppCompatActivity() {
         .collection("weights")
 
     private fun showToast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+    private companion object {
+        const val MET_TRUCHT = 8.7
+        const val MET_ROWER = 7.5
+        const val MET_SILOWNIA = 4.0
+        const val FALLBACK_WEIGHT_KG = 117.0
+        const val CHIPS_PER_ROW = 3
+    }
 }
