@@ -262,8 +262,19 @@ const CALENDAR_ACTIVITIES = [
     { field: 'roller_ab',     icon: 'circle-dot',   color: 'text-cyan-400' },
 ];
 
-const CALENDAR_MONTH_NAMES = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec',
-    'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
+const CALENDAR_MONTH_SHORT = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze',
+    'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
+
+// Ile pełnych tygodni (poniedziałek–niedziela) pokazuje kalendarz, licząc wstecz od bieżącego.
+// 4 tygodnie (28 dni) mieszczą się w 30-dniowym oknie `startSync()`, więc kalendarz jest
+// kompletny bez pełnej historii.
+const CALENDAR_WEEKS = 4;
+
+// Data lokalna w formacie YYYY-MM-DD — toISOString() liczy w UTC i przed 02:00 dałby wczorajszy dzień.
+function calDateStr(dt) {
+    const pad = n => String(n).padStart(2, '0');
+    return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+}
 
 // Krótki format liczby: całkowite bez miejsc po przecinku, ułamki do 1 miejsca.
 function calFmt(v) {
@@ -274,29 +285,41 @@ function renderActivityCalendar() {
     const grid = document.getElementById('calendarGrid');
     if (!grid) return;
 
-    // Zawsze bieżący miesiąc.
+    // Ostatnie CALENDAR_WEEKS pełnych tygodni, ostatni to bieżący (poniedziałek pierwszy).
     const now = new Date();
-    const year = now.getFullYear();
-    const month = now.getMonth();
+    const todayStr = calDateStr(now);
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    start.setDate(start.getDate() - ((now.getDay() + 6) % 7) - (CALENDAR_WEEKS - 1) * 7);
+    const end = new Date(start);
+    end.setDate(end.getDate() + CALENDAR_WEEKS * 7 - 1);
 
     const label = document.getElementById('calendarMonthLabel');
-    if (label) label.textContent = `${CALENDAR_MONTH_NAMES[month]} ${year}`;
+    if (label) {
+        // Rok przy dacie początkowej tylko gdy zakres przechodzi przez sylwestra.
+        const startYear = start.getFullYear() !== end.getFullYear() ? ` ${start.getFullYear()}` : '';
+        label.textContent = `${start.getDate()} ${CALENDAR_MONTH_SHORT[start.getMonth()]}${startYear}` +
+            ` – ${end.getDate()} ${CALENDAR_MONTH_SHORT[end.getMonth()]} ${end.getFullYear()}`;
+    }
 
     // Kalendarz pokazuje wszystko co jest w pamięci: domyślnie 30 dni z bieżącej synchronizacji.
     const source = allHistoryEntries ?? weightEntries;
     const byDate = {};
     source.forEach(e => { byDate[e.date] = e; });
 
-    const pad = n => String(n).padStart(2, '0');
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const offset = (new Date(year, month, 1).getDay() + 6) % 7; // poniedziałek = 0
-    const todayStr = now.toISOString().split('T')[0];
-
     let cells = '';
-    for (let i = 0; i < offset; i++) cells += '<div class="cal-cell blank"></div>';
+    const cursor = new Date(start);
+    for (let i = 0; i < CALENDAR_WEEKS * 7; i++, cursor.setDate(cursor.getDate() + 1)) {
+        const dateStr = calDateStr(cursor);
+        // Pierwszy dzień miesiąca dostaje nazwę miesiąca — inaczej ciąg tygodni traci orientację.
+        const dayLabel = cursor.getDate() === 1
+            ? `1 ${CALENDAR_MONTH_SHORT[cursor.getMonth()]}`
+            : cursor.getDate();
 
-    for (let d = 1; d <= daysInMonth; d++) {
-        const dateStr = `${year}-${pad(month + 1)}-${pad(d)}`;
+        if (dateStr > todayStr) {
+            cells += `<div class="cal-cell future"><div class="cal-day">${dayLabel}</div></div>`;
+            continue;
+        }
+
         const entry = byDate[dateStr];
         let hasAny = false;
         // Wszystkie ikony zawsze widoczne, w stałej kolejności; brak wartości = „–".
@@ -304,14 +327,14 @@ function renderActivityCalendar() {
             const v = entry && entry[a.field] ? entry[a.field] : 0;
             const has = v > 0;
             if (has) hasAny = true;
-            return `<span class="cal-chip${has ? '' : ' empty'}"><i data-lucide="${a.icon}" class="w-3 h-3 ${a.color}"></i>${has ? calFmt(v) : '–'}</span>`;
+            return `<span class="cal-chip${has ? '' : ' empty'}"><i data-lucide="${a.icon}" class="w-3.5 h-3.5 ${a.color}"></i>${has ? calFmt(v) : '–'}</span>`;
         }).join('');
 
         const cls = ['cal-cell'];
         if (dateStr === todayStr) cls.push('today');
         if (!hasAny) cls.push('no-activity');
         cells += `<div class="${cls.join(' ')}" onclick="selectActivityDay('${dateStr}')">
-            <div class="cal-day">${d}</div>
+            <div class="cal-day">${dayLabel}</div>
             <div class="cal-acts">${chips}</div>
         </div>`;
     }

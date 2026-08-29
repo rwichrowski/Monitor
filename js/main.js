@@ -13,6 +13,9 @@ function switchTab(n) {
         btn.classList.toggle('bg-slate-800', n !== i);
         btn.classList.toggle('text-slate-400', n !== i);
     });
+    // Score i historia w karcie „Postęp i cele" sięgają dalej niż 30-dniowa synchronizacja
+    // — doczytaj resztę przy pierwszym wejściu (kolejne mają już `allHistoryEntries`).
+    if (n === 2 && allHistoryEntries === null) loadFullHistory();
     if (n === 3) loadMonthlyTab();
 }
 

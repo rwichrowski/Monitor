@@ -73,7 +73,14 @@ function renderChart() {
     });
 }
 
+let fullHistoryLoading = false;
+
 async function loadFullHistory() {
+    // Wejście na zakładkę „Aktywność" woła to automatycznie — nie dubluj odczytu,
+    // gdy użytkownik w międzyczasie kliknie przycisk albo przełączy zakładki.
+    if (fullHistoryLoading) return;
+    fullHistoryLoading = true;
+
     const btns = ['loadHistoryBtn', 'loadHistoryBtn2']
         .map(id => document.getElementById(id)).filter(Boolean);
     btns.forEach(b => { b.disabled = true; b.textContent = 'Ładowanie…'; });
@@ -92,6 +99,8 @@ async function loadFullHistory() {
     } catch (e) {
         btns.forEach(b => { b.disabled = false; b.textContent = 'Załaduj pełną historię'; });
         console.error(e);
+    } finally {
+        fullHistoryLoading = false;
     }
 }
 window.loadFullHistory = loadFullHistory;

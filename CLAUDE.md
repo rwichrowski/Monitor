@@ -13,7 +13,7 @@ Aplikacja służy do **osobistego monitorowania redukcji masy ciała** — użyt
 Brak procesu budowania — `weight_tracker_cloud.html` otwiera się bezpośrednio w przeglądarce (`file://`). Kod jest rozbity na zewnętrzne pliki ładowane jako **zwykłe skrypty** (nie moduły ES — te są blokowane z `file://`), więc dzielą globalny scope, a **kolejność ładowania w `<head>` ma znaczenie**:
 
 - `weight_tracker_cloud.html` — tylko markup + tagi `<script>`/`<link>`.
-- `styles.css` — style.
+- `styles.css` — style. Zawiera też `:root { --page-zoom: 1.25; zoom: var(--page-zoom) }` — całościowe powiększenie interfejsu o 25%; zmiana tej jednej wartości skaluje stronę w górę lub w dół.
 - `config.js` — klucze Firebase + `userId` (ignorowany przez git).
 - `js/state.js` — globalny stan (zmienne współdzielone); ładowany pierwszy.
 - `js/firebase.js` — `initFirebase`, `startSync`, `addEntry`, `saveActivity`, `deleteEntry`, `getUid`.
@@ -83,9 +83,11 @@ Skopiuj `config.example.js` do `config.js` i uzupełnij wartości z Firebase Con
 
 - **`renderTable()`** — tabela historii wpisów posortowana od najnowszego. Pokazuje wagę, kalorie spożyte i spalone.
 
-- **`renderActivityTable()`** — tabela aktywności fizycznych w zakładce "Aktywność". Pokazuje wszystkie dni (dni bez aktywności są wyszarzone), liczy sumy za 30 dni (trucht km, rower km, siłownia min, podciągnięcia szt., pompki szt., Roller AB szt.) i wyświetla je w kafelkach podsumowania nad tabelą.
+- **`renderActivityTable()`** — tabela aktywności fizycznych w zakładce "Aktywność". Pokazuje wszystkie dni (dni bez aktywności są wyszarzone), liczy sumy za 30 dni (trucht km, rower km, siłownia min, podciągnięcia szt., pompki szt., Roller AB szt.) i wyświetla je w kafelkach podsumowania umieszczonych na górze strony, pod dashboardem (poza zakładkami — widoczne na każdej karcie).
 
-- **`renderActivityCalendar()`** — kalendarz **bieżącego miesiąca** w zakładce "Aktywność" (siatka 7 kolumn, poniedziałek pierwszy). Każdy kafelek dnia pokazuje **zawsze wszystkie 6 aktywności w stałej kolejności** (ikona + wartość) na podstawie stałej `CALENDAR_ACTIVITIES`; brak danej aktywności renderuje się jako wyszarzone „–" (klasa `.cal-chip.empty`). Źródło danych: `allHistoryEntries ?? weightEntries` (bieżący miesiąc mieści się w 30-dniowej synchronizacji). Klik w dzień (`selectActivityDay(date)`) wczytuje ten dzień do formularza aktywności u góry zakładki. Ikony renderują się przez `lucide.createIcons()` wołane po każdym renderze `updateUI`.
+- **`renderActivityCalendar()`** — kalendarz **ostatnich 4 pełnych tygodni** (stała `CALENDAR_WEEKS`) w zakładce "Aktywność" — ciągła siatka 7 kolumn, poniedziałek pierwszy, ostatni wiersz to bieżący tydzień. Każdy kafelek dnia pokazuje **zawsze wszystkie 6 aktywności w stałej kolejności** (ikona + wartość) na podstawie stałej `CALENDAR_ACTIVITIES`; brak danej aktywności renderuje się jako wyszarzone „–" (klasa `.cal-chip.empty`). Klik w dzień (`selectActivityDay(date)`) wczytuje ten dzień do formularza aktywności u góry zakładki. Ikony renderują się przez `lucide.createIcons()` wołane po każdym renderze `updateUI`.
+  - Zakres 4 tygodni (28 dni) **mieści się w 30-dniowym oknie `startSync()`**, więc kalendarz jest kompletny bez `loadFullHistory()` — źródło `allHistoryEntries ?? weightEntries` daje tu te same wartości niezależnie od tego, czy pełna historia jest załadowana.
+  - Daty składa `calDateStr(dt)` z **lokalnych** pól `Date` — `toISOString()` liczy w UTC i w polskiej strefie przed 02:00 wskazywałby wczorajszy dzień jako „dziś". Pierwszy dzień miesiąca dostaje w kafelku etykietę typu „1 wrz", bo w ciągłym paśmie tygodni nie ma nagłówka miesiąca. Dni przyszłe bieżącego tygodnia renderują się jako `.cal-cell.future` — przerywana ramka, bez chipów i bez `onclick`.
 
 - **`renderActivityProgress()`** — karta „Postęp i cele" (zakładka „Aktywność"), inspirowana **Loop Habit Tracker**. Dla wybranej aktywności (`progressActivity`, zakładki z `PROGRESS_ACTIVITIES`) rysuje dwa wykresy: **Score** (siła nawyku) oraz **Historię** z przełącznikiem okresu (`progressPeriod`: `day`/`week`/`month`/`year`, stała `PROGRESS_PERIODS`). Aktualizuje trzy kafelki: cel dzienny (input `#progressGoal`), Score (`%` + delta pp/30 dni), suma bieżącego miesiąca. Źródło danych: `allHistoryEntries ?? weightEntries`. Orkiestruje pomocnicze funkcje `dailyTotals`, `computeScoreSeries`, `computeHistory`. Wołana z `updateUI()` i po `loadFullHistory()`.
   - **Score** = wygładzona średnia wykładnicza (EMA, `SCORE_MULT = 0.5^(1/13)`, półtrwanie ~13 dni) dziennej **proporcji celu**: `frac = min(value/celDzienny, 1)` (ucięta do 1). Bez celu dziennego dzień liczy się binarnie (`value > 0 → 1`). Aktywności ilościowe (km/min/powt.) nie są zerojedynkowe jak nawyki w Loop, więc „dzień zrobiony" mierzymy proporcją dziennego celu. Pełna seria liczona jest po **ciągłym** zakresie dni (luki = 0), więc bez `loadFullHistory()` (30 dni) najwcześniejsze punkty są rozgrzewką EMA od 0.
@@ -104,13 +106,13 @@ Skopiuj `config.example.js` do `config.js` i uzupełnij wartości z Firebase Con
 
 - **`renderCaloriesVsWeight()`** / **`renderCaloriesVsWeight3()`** — cienkie wrappery na `drawCaloriesVsWeight()`: pierwszy rysuje wariant **7-dniowy** (`#caloriesWeightChart`, `caloriesWeightInstance`), drugi **3-dniowy** (`#caloriesWeight3Chart`, `caloriesWeight3Instance`). Oba czytają z tego samego źródła danych, więc "Załaduj pełną historię" odświeża je naraz.
 
-- **`loadFullHistory()`** — jednorazowo pobiera całą kolekcję `weights` (bez limitu 30 dni), zapisuje do `allHistoryEntries` i przerysowuje oba wykresy średniej kroczącej (`renderCaloriesVsWeight()` + `renderCaloriesVsWeight3()`). Wywoływana przyciskiem w karcie wykresu 7-dniowego.
+- **`loadFullHistory()`** — jednorazowo pobiera całą kolekcję `weights` (bez limitu 30 dni), zapisuje do `allHistoryEntries` i przerysowuje oba wykresy średniej kroczącej (`renderCaloriesVsWeight()` + `renderCaloriesVsWeight3()`)oraz kartę postępu. Wołana z przycisków w kartach wykresów **oraz automatycznie przy pierwszym wejściu na zakładkę „Aktywność"** (patrz `switchTab`), bo Score i historia miesięczna/roczna potrzebują więcej niż 30 dni. Flaga `fullHistoryLoading` blokuje równoległe wywołania — bez niej kliknięcie przycisku w trakcie automatycznego ładowania dublowałoby odczyt całej kolekcji.
 
 - **`allHistoryEntries`** — pełna historia wpisów ładowana na żądanie; `null` dopóki użytkownik nie kliknie "Załaduj pełną historię". Domyślnie wykresy korzystają z 30-dniowego `weightEntries`. Gdy jest już załadowane, `onSnapshot` w `startSync()` utrzymuje je aktualnym scalając świeże okno 30 dni przy każdej zmianie (patrz `startSync()`), więc nie starzeje się po nowych zapisach.
 
 ### Pozostałe
 
-- **`switchTab(n)`** — przełącza między trzema zakładkami: "Waga i kalorie" (`#tab1`), "Aktywność" (`#tab2`), "Archiwum" (`#tab3`). Otwarcie zakładki Archiwum automatycznie wywołuje `loadMonthlyTab()`.
+- **`switchTab(n)`** — przełącza między trzema zakładkami: "Waga i kalorie" (`#tab1`), "Aktywność" (`#tab2`), "Archiwum" (`#tab3`). Otwarcie zakładki Aktywność wywołuje `loadFullHistory()` (tylko gdy `allHistoryEntries === null`), a Archiwum — `loadMonthlyTab()`.
 
 - **`saveTDEE(val)`** — zapisuje TDEE (dzienne zapotrzebowanie kaloryczne) do `localStorage`, żeby nie trzeba było wpisywać go przy każdym otwarciu. TDEE jest kluczowe dla wykresu postępów i kafelka dashboardu — bez niego nie wiadomo, ile kalorii to "za dużo". Pole `#tdeeValue` mieszka w nagłówku karty "Wykres postępów", a jego `onchange` woła `updateUI()`, żeby odświeżyć wszystkie zależne widoki.
 
@@ -138,7 +140,7 @@ Zakładka "Archiwum" pokazuje aktywność fizyczną zagregowaną per miesiąc (t
 
 - `.set(..., { merge: true })` zamiast `.add()` to celowe — każda data jest unikalna, ponowny zapis tego samego dnia to aktualizacja, nie nowy dokument. **Merge jest kluczowy**, bo waga/kalorie (zakładka 1, `addEntry`) i aktywność (zakładka 2, `saveActivity`) zapisują się do **tego samego dokumentu dnia osobnymi zapisami** — bez merge jeden nadpisałby pola drugiego.
 - Formularz po zapisie uzupełnia się danymi z bazy (przez `onSnapshot → fillFormForDate` / `fillActivityFormForDate`), a nie zostaje wyczyszczony — użytkownik widzi co faktycznie wylądowało w Firestore.
-- Dane są ograniczone do ostatnich 30 dni w `startSync()` — celowe ograniczenie, żeby nie ładować całej historii przy każdym otwarciu. Pełną historię ciągnie się osobno przez `loadFullHistory()` tylko na żądanie.
+- Dane są ograniczone do ostatnich 30 dni w `startSync()` — celowe ograniczenie, żeby nie ładować całej historii przy każdym otwarciu. Zakładka „Waga i kalorie" zostaje przy tym oknie do czasu kliknięcia „Załaduj pełną historię"; zakładka „Aktywność" dociąga pełną historię sama przy pierwszym wejściu, bo karta „Postęp i cele" bez tego liczyłaby Score i historię tylko z 30 dni.
 - `activityAcc` musi być zsynchronizowany z datą aktywności (`#activityDate`) — przy każdej zmianie daty (`fillActivityFormForDate`) jest resetowany do wartości z istniejącego wpisu.
 - Tożsamością danych w Firestore jest stały `userId` z `config.js`, a nie anonimowy `uid` — każdy dostęp do bazy używa wzorca `(typeof userId !== 'undefined') ? userId : currentUser.uid`. Zmiana `userId` = inny zestaw danych.
 - `renderCaloriesVsWeight()` używa średniej kroczącej 7 dni, więc pełne okno dla najwcześniejszego punktu wymaga danych z ~6 dni przed nim. Przy domyślnym 30-dniowym `weightEntries` pierwsze punkty są liczone z niepełnego okna — dopiero `loadFullHistory()` daje komplet.
