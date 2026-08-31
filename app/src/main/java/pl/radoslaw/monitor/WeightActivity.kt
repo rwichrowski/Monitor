@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -38,7 +39,15 @@ class WeightActivity : SwipeNavActivity() {
 
     private val prefs by lazy { getSharedPreferences("prefs", MODE_PRIVATE) }
 
-    private var cachedEntries: List<Triple<String, Double, Long?>> = emptyList()
+    /**
+     * Jeden dzień dziennika. Waga bywa pusta — ten sam dokument zapisuje też
+     * ekran ćwiczeń, a kalorie można wpisać w dniu bez pomiaru wagi.
+     */
+    private data class DayEntry(val date: String, val weight: Double?, val calories: Long?) {
+        val isEmpty get() = weight == null && calories == null
+    }
+
+    private var cachedEntries: List<DayEntry> = emptyList()
 
     /** Użytkownik ruszył pola formularza — świeże dane z bazy go już nie nadpiszą. */
     private var formDirty = false
@@ -67,6 +76,9 @@ class WeightActivity : SwipeNavActivity() {
             ContextCompat.getColor(this, R.color.bone)
         )
         binding.swipeRefresh.setOnRefreshListener { refreshFromServer() }
+
+        // Wykres sam czyta poziome przesunięcia — nawigacja gestem musi go omijać.
+        guardFromSwipeNav(binding.trendChart)
 
         requestNotificationPermission()
     }
@@ -141,6 +153,15 @@ class WeightActivity : SwipeNavActivity() {
 
     companion object {
         private const val RC_NOTIF = 42
+
+        /** Długość historii pokazywanej na ekranie i szerokość wykresu (w dniach). */
+        private const val HISTORY_DAYS = 30
+
+        /** Okno średniej kroczącej — tak jak `renderCaloriesVsWeight3` w webie. */
+        private const val TREND_WINDOW_DAYS = 3
+
+        /** Ile brakujących dni wymieniamy z nazwy w ostrzeżeniu pod wykresem. */
+        private const val WARNING_DAYS_SHOWN = 7
     }
 
     // ---------- Form ----------
@@ -165,10 +186,10 @@ class WeightActivity : SwipeNavActivity() {
     }
 
     private fun prefillFormForDate(dateStr: String) {
-        val entry = cachedEntries.find { it.first == dateStr }
+        val entry = cachedEntries.find { it.date == dateStr }?.takeUnless { it.isEmpty }
         if (entry != null) {
-            binding.etWeight.setText("%.1f".format(entry.second))
-            binding.etCalories.setText(entry.third?.toString() ?: "")
+            binding.etWeight.setText(entry.weight?.let { "%.1f".format(it) } ?: "")
+            binding.etCalories.setText(entry.calories?.toString() ?: "")
             binding.btnSave.text = getString(R.string.weight_update)
         } else {
             binding.etWeight.text?.clear()
@@ -233,8 +254,12 @@ class WeightActivity : SwipeNavActivity() {
             .addOnFailureListener { showToast("Błąd zapisu") }
     }
 
+    /**
+     * Okno zapytania jest o [TREND_WINDOW_DAYS] dni szersze niż historia na ekranie —
+     * dzięki temu najstarszy punkt wykresu ma komplet dni do średniej kroczącej.
+     */
     private fun entriesQuery(): Query {
-        val cutoff = LocalDate.now().minusDays(30).toString()
+        val cutoff = LocalDate.now().minusDays((HISTORY_DAYS + TREND_WINDOW_DAYS).toLong()).toString()
         return weightsRef()
             .whereGreaterThanOrEqualTo("date", cutoff)
             .orderBy("date", Query.Direction.DESCENDING)
@@ -273,16 +298,106 @@ class WeightActivity : SwipeNavActivity() {
     private fun applyDocuments(documents: List<DocumentSnapshot>) {
         cachedEntries = documents.mapNotNull { doc ->
             val date = doc.getString("date") ?: return@mapNotNull null
-            val weight = doc.getDouble("weight") ?: return@mapNotNull null
-            Triple(date, weight, doc.getLong("calories"))
+            DayEntry(date, doc.getDouble("weight"), doc.getLong("calories"))
         }
 
         // Formularz podąża za bazą, dopóki użytkownik sam czegoś nie wpisał.
         if (!formDirty) prefillFormForDate(binding.etDate.text.toString())
-        renderList(cachedEntries)
+
+        // Lista pokazuje deklarowane 30 dni; nadmiarowe dni z zapytania służą wykresowi.
+        val historyCutoff = LocalDate.now().minusDays(HISTORY_DAYS.toLong()).toString()
+        renderList(cachedEntries.filter { it.weight != null && it.date >= historyCutoff })
+        renderTrend()
     }
 
-    private fun renderList(entries: List<Triple<String, Double, Long?>>) {
+    // ---------- Wykres trendu ----------
+
+    /**
+     * Androidowy odpowiednik webowego `renderCaloriesVsWeight3`
+     * (C:\git\Monitor\js\charts.js): 3-dniowa średnia krocząca liczona na
+     * **ciągłej** osi dni kalendarzowych, nie tylko na dniach z wpisem.
+     *
+     * Waga dnia D to średnia z okna `[D−2 … D]`, a kalorie z okna przesuniętego
+     * o dobę `[D−3 … D−1]` — kalorie danego dnia wpisuje się zwykle wieczorem
+     * albo nazajutrz. Zmiana wagi liczona jest względem pierwszego widocznego
+     * punktu, więc wykres pokazuje przebieg redukcji, a nie wartości bezwzględne.
+     */
+    private fun renderTrend() {
+        val byDate = cachedEntries.associateBy { it.date }
+        val oldest = cachedEntries.minByOrNull { it.date }?.date
+        if (oldest == null) {
+            binding.trendChart.setData(emptyList())
+            binding.trendWarning.visibility = View.GONE
+            return
+        }
+
+        val today = LocalDate.now()
+        val days = generateSequence(LocalDate.parse(oldest)) { it.plusDays(1) }
+            .takeWhile { !it.isAfter(today) }
+            .map { it.toString() }
+            .toList()
+
+        /** Średnia pola w oknie `[anchor−back … anchor−front]` po dniach, które mają wartość. */
+        fun average(anchor: Int, front: Int, back: Int, value: (DayEntry) -> Double?): Float? {
+            var sum = 0.0
+            var count = 0
+            for (offset in front..back) {
+                val index = anchor - offset
+                if (index < 0) continue
+                val v = byDate[days[index]]?.let(value) ?: continue
+                if (v <= 0.0) continue
+                sum += v
+                count++
+            }
+            return if (count > 0) (sum / count).toFloat() else null
+        }
+
+        val weightAvg = days.indices.map { average(it, 0, TREND_WINDOW_DAYS - 1) { e -> e.weight } }
+        val kcalAvg = days.indices.map {
+            average(it, 1, TREND_WINDOW_DAYS) { e -> e.calories?.toDouble() }
+        }
+
+        // Średnie liczymy z pełnego pobranego zakresu, pokazujemy ostatnie 30 dni.
+        val from = (days.size - HISTORY_DAYS).coerceAtLeast(0)
+        val viewDays = days.subList(from, days.size)
+        val viewWeight = weightAvg.subList(from, weightAvg.size)
+        val viewKcal = kcalAvg.subList(from, kcalAvg.size)
+
+        val baseline = viewWeight.firstOrNull { it != null }
+
+        binding.trendChart.setData(
+            viewDays.indices.map { i ->
+                TrendChartView.Point(
+                    label = dayLabel(viewDays[i]),
+                    weightDelta = if (baseline == null) null else viewWeight[i]?.minus(baseline),
+                    calories = viewKcal[i]
+                )
+            }
+        )
+        renderTrendWarning(viewDays, byDate)
+    }
+
+    /** Bez pomiarów wagi średnia krocząca kłamie — mówimy wprost, których dni brakuje. */
+    private fun renderTrendWarning(viewDays: List<String>, byDate: Map<String, DayEntry>) {
+        val missing = viewDays.filter { byDate[it]?.weight == null }
+        if (missing.isEmpty()) {
+            binding.trendWarning.visibility = View.GONE
+            return
+        }
+        val shown = missing.takeLast(WARNING_DAYS_SHOWN).joinToString(", ") { dayLabel(it) }
+        val listed = if (missing.size > WARNING_DAYS_SHOWN) {
+            getString(R.string.trend_missing_more, shown, missing.size - WARNING_DAYS_SHOWN)
+        } else {
+            shown
+        }
+        binding.trendWarning.text = getString(R.string.trend_missing, missing.size, listed)
+        binding.trendWarning.visibility = View.VISIBLE
+    }
+
+    /** "2026-08-31" → "31.08" — na osi X mieści się tylko dzień i miesiąc. */
+    private fun dayLabel(date: String) = "${date.substring(8, 10)}.${date.substring(5, 7)}"
+
+    private fun renderList(entries: List<DayEntry>) {
         val container = binding.listContainer
         container.removeAllViews()
 
@@ -306,7 +421,8 @@ class WeightActivity : SwipeNavActivity() {
             return
         }
 
-        entries.forEach { (date, weight, calories) ->
+        entries.forEach { (date, weightOrNull, calories) ->
+            val weight = weightOrNull ?: return@forEach
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL

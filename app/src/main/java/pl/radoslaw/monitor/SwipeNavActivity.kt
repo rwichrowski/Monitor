@@ -3,6 +3,7 @@ package pl.radoslaw.monitor
 import android.os.Bundle
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import kotlin.math.abs
 
@@ -15,6 +16,11 @@ import kotlin.math.abs
 abstract class SwipeNavActivity : AppCompatActivity() {
 
     private lateinit var gestureDetector: GestureDetector
+
+    /** Widoki obsługujące własny poziomy gest (wykres) — nawigacja ich nie podsłuchuje. */
+    private val gestureGuards = mutableListOf<View>()
+    private var touchStartedOnGuard = false
+    private val guardLocation = IntArray(2)
 
     /** Machnięcie w lewo — kolejny ekran w prawo. */
     protected open fun onSwipeLeft() = Unit
@@ -50,9 +56,32 @@ abstract class SwipeNavActivity : AppCompatActivity() {
         })
     }
 
+    /**
+     * Rejestruje widok, który sam czyta poziome przesunięcia palca. Gest zaczęty
+     * w jego obrębie nie przełącza ekranu — inaczej przeciągnięcie po wykresie
+     * wyrzucałoby użytkownika na sąsiednią kartę.
+     */
+    protected fun guardFromSwipeNav(view: View) {
+        gestureGuards += view
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        gestureDetector.onTouchEvent(ev)
-        return super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            touchStartedOnGuard = gestureGuards.any { it.isShown && it.containsTouch(ev) }
+        }
+        if (!touchStartedOnGuard) gestureDetector.onTouchEvent(ev)
+
+        val handled = super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+            touchStartedOnGuard = false
+        }
+        return handled
+    }
+
+    private fun View.containsTouch(ev: MotionEvent): Boolean {
+        getLocationOnScreen(guardLocation)
+        return ev.rawX >= guardLocation[0] && ev.rawX <= guardLocation[0] + width &&
+            ev.rawY >= guardLocation[1] && ev.rawY <= guardLocation[1] + height
     }
 
     private companion object {

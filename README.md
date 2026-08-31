@@ -27,6 +27,9 @@ otwierania laptopa — stąd nacisk na steppery zamiast klawiatury, nawigację g
   przeplanowywane po każdym wyświetleniu i odtwarzane po restarcie telefonu.
 - **Historia 30 dni** — lista ostatnich wpisów pod formularzem, aktualizowana na żywo przez
   nasłuch Firestore.
+- **Wykres trendu** — 3-dniowa średnia krocząca wagi i spożytych kalorii na wspólnej osi czasu
+  (odpowiednik wykresu z aplikacji webowej). Dotknięcie wykresu pokazuje odczyt wybranego dnia,
+  a pod spodem pojawia się ostrzeżenie o dniach bez pomiaru wagi.
 
 ## Stack
 
@@ -104,6 +107,8 @@ Widok nasłuchuje tylko **ostatnich 30 dni**, żeby ograniczyć transfer.
 | `WeightActivity.kt` | Ekran startowy: formularz wagi i kalorii + historia. |
 | `ExerciseActivity.kt` | Dziennik aktywności: steppery, kalkulator MET, historia. |
 | `SwipeNavActivity.kt` | Klasa bazowa obsługująca poziome gesty nawigacyjne. |
+| `TrendChartView.kt` | Dwuosiowy wykres liniowy średniej kroczącej, rysowany na `Canvas`. |
+| `FirestoreSync.kt` | Wymuszenie ponownego połączenia Firestore po powrocie z tła. |
 | `NotificationScheduler.kt` | Planowanie codziennych alarmów przez `AlarmManager`. |
 | `NotificationReceiver.kt` | Wyświetlenie powiadomienia i przeplanowanie kolejnego. |
 | `BootReceiver.kt` | Odtworzenie alarmów po restarcie telefonu. |

@@ -15,6 +15,18 @@
     <string name="weight_history_sub">Ostatnie 30 dni</string>
     <string name="weight_empty">Brak pomiarów w tym okresie</string>
 
+    <!-- Trend chart — 3-day moving average (mirror of the web app chart) -->
+    <string name="trend_title">Trend</string>
+    <string name="trend_sub">Średnia krocząca 3 dni · 30 dni</string>
+    <string name="trend_legend_weight">Zmiana wagi (kg)</string>
+    <string name="trend_legend_calories">Śr. spożyte kcal/dzień</string>
+    <string name="trend_empty">Za mało danych, aby policzyć trend</string>
+    <string name="trend_hint">Dotknij wykresu, aby odczytać wartości dnia</string>
+    <string name="trend_readout_kg">Zmiana wagi: %1$s kg</string>
+    <string name="trend_readout_kcal">Spożyte: %1$d kcal/dzień</string>
+    <string name="trend_missing">Brakuje wagi z %1$d dni: %2$s. Uzupełnij, aby średnia krocząca była dokładna.</string>
+    <string name="trend_missing_more">%1$s (+%2$d wcześniej)</string>
+
     <!-- Activity / training log -->
     <string name="exercise_screen_title">Dziennik aktywności</string>
     <string name="exercise_kicker">Dziennik · trening</string>
