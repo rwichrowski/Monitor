@@ -71,7 +71,9 @@ class ExerciseActivity : SwipeNavActivity() {
     /** Ostatnia zapisana waga — podstawa wyliczenia spalonych kalorii metodą MET. */
     private var latestWeight: Double? = null
 
-    private var initialPrefillDone = false
+    /** Użytkownik ruszył steppery — świeże dane z bazy go już nie nadpiszą. */
+    private var formDirty = false
+
     private var registration: ListenerRegistration? = null
     private var autoFilledDate: String? = null
 
@@ -107,6 +109,7 @@ class ExerciseActivity : SwipeNavActivity() {
 
     override fun onStop() {
         super.onStop()
+        FirestoreSync.markBackgrounded()
         registration?.remove()
         registration = null
     }
@@ -234,6 +237,7 @@ class ExerciseActivity : SwipeNavActivity() {
     }
 
     private fun adjust(ex: Exercise, delta: Double) {
+        formDirty = true
         setValue(ex, (values[ex.key] ?: 0.0) + delta)
     }
 
@@ -262,7 +266,10 @@ class ExerciseActivity : SwipeNavActivity() {
             .setView(input)
             .setPositiveButton(R.string.dialog_ok) { _, _ ->
                 val parsed = input.text.toString().replace(',', '.').toDoubleOrNull()
-                if (parsed != null) setValue(ex, parsed)
+                if (parsed != null) {
+                    formDirty = true
+                    setValue(ex, parsed)
+                }
             }
             .setNegativeButton(R.string.dialog_cancel, null)
             .show()
@@ -300,21 +307,36 @@ class ExerciseActivity : SwipeNavActivity() {
         binding.btnSave.text = getString(
             if (entry != null) R.string.exercise_update else R.string.exercise_save
         )
+        // Wypełnienie z bazy nie jest zmianą użytkownika.
+        formDirty = false
     }
 
     // ---------- Firebase ----------
 
     private fun signInAndListen() {
         if (auth.currentUser != null) {
-            listenToEntries()
+            startListening()
             return
         }
         auth.signInAnonymously()
-            .addOnSuccessListener { listenToEntries() }
+            .addOnSuccessListener { startListening() }
             .addOnFailureListener {
                 binding.swipeRefresh.isRefreshing = false
                 showToast("Błąd połączenia z Firebase")
             }
+    }
+
+    /**
+     * Po powrocie z dłuższego tła samo wpięcie nasłuchu potrafi oddać dane
+     * z pamięci podręcznej, więc dokładamy wymuszony odczyt z serwera —
+     * dzięki temu wpisy dodane w międzyczasie z weba widać od razu.
+     */
+    private fun startListening() {
+        FirestoreSync.prepare(db) { wasStale ->
+            if (isFinishing || isDestroyed) return@prepare
+            listenToEntries()
+            if (wasStale) refreshFromServer(manual = false)
+        }
     }
 
     private fun saveEntry() {
@@ -345,7 +367,11 @@ class ExerciseActivity : SwipeNavActivity() {
         data["burnedCalories"] = if (burned > 0L) burned else null
 
         activitiesRef().document(date).set(data, SetOptions.merge())
-            .addOnSuccessListener { showToast("Zapisano!") }
+            .addOnSuccessListener {
+                // Formularz zgadza się z bazą — niech znów podąża za jej zmianami.
+                formDirty = false
+                showToast("Zapisano!")
+            }
             .addOnFailureListener { showToast("Błąd zapisu") }
     }
 
@@ -381,20 +407,25 @@ class ExerciseActivity : SwipeNavActivity() {
         }
     }
 
-    /** Gest w dół — wymusza odczyt z serwera, z pominięciem lokalnej pamięci podręcznej. */
-    private fun refreshFromServer() {
+    /**
+     * Gest w dół (a także powrót z tła, [manual] = false) — wymusza odczyt
+     * z serwera, z pominięciem lokalnej pamięci podręcznej.
+     */
+    private fun refreshFromServer(manual: Boolean = true) {
         if (auth.currentUser == null) {
             signInAndListen()
             return
         }
+        binding.swipeRefresh.isRefreshing = true
         entriesQuery().get(Source.SERVER)
             .addOnSuccessListener { snapshot ->
-                applyDocuments(snapshot.documents)
                 binding.swipeRefresh.isRefreshing = false
+                applyDocuments(snapshot.documents)
+                if (manual) showToast(getString(R.string.refresh_done))
             }
             .addOnFailureListener {
                 binding.swipeRefresh.isRefreshing = false
-                showToast(getString(R.string.refresh_failed))
+                if (manual) showToast(getString(R.string.refresh_failed))
             }
     }
 
@@ -408,10 +439,8 @@ class ExerciseActivity : SwipeNavActivity() {
         // jest najświeższy — tak samo jak w webie (ostatni element rosnącej listy).
         latestWeight = documents.firstNotNullOfOrNull { it.getDouble("weight") }
 
-        if (!initialPrefillDone) {
-            initialPrefillDone = true
-            prefillFormForDate(binding.etDate.text.toString())
-        }
+        // Formularz podąża za bazą, dopóki użytkownik sam czegoś nie ustawił.
+        if (!formDirty) prefillFormForDate(binding.etDate.text.toString())
         renderList(cachedEntries)
     }
 

@@ -15,6 +15,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.widget.doOnTextChanged
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -38,7 +39,9 @@ class WeightActivity : SwipeNavActivity() {
     private val prefs by lazy { getSharedPreferences("prefs", MODE_PRIVATE) }
 
     private var cachedEntries: List<Triple<String, Double, Long?>> = emptyList()
-    private var initialPrefillDone = false
+
+    /** Użytkownik ruszył pola formularza — świeże dane z bazy go już nie nadpiszą. */
+    private var formDirty = false
 
     /** Aktywny listener Firestore — odpinany w onStop, wpinany z powrotem w onStart. */
     private var registration: ListenerRegistration? = null
@@ -55,6 +58,9 @@ class WeightActivity : SwipeNavActivity() {
         setDate(LocalDate.now().toString(), auto = true)
         binding.etDate.setOnClickListener { showDatePicker() }
         binding.btnSave.setOnClickListener { saveEntry() }
+
+        binding.etWeight.doOnTextChanged { _, _, _, _ -> formDirty = true }
+        binding.etCalories.doOnTextChanged { _, _, _, _ -> formDirty = true }
 
         binding.swipeRefresh.setColorSchemeColors(ContextCompat.getColor(this, R.color.verdigris))
         binding.swipeRefresh.setProgressBackgroundColorSchemeColor(
@@ -81,6 +87,7 @@ class WeightActivity : SwipeNavActivity() {
 
     override fun onStop() {
         super.onStop()
+        FirestoreSync.markBackgrounded()
         registration?.remove()
         registration = null
     }
@@ -168,21 +175,36 @@ class WeightActivity : SwipeNavActivity() {
             binding.etCalories.text?.clear()
             binding.btnSave.text = getString(R.string.weight_save)
         }
+        // Wypełnienie z bazy nie jest zmianą użytkownika, mimo że odpaliło watchery.
+        formDirty = false
     }
 
     // ---------- Firebase ----------
 
     private fun signInAndListen() {
         if (auth.currentUser != null) {
-            listenToEntries()
+            startListening()
             return
         }
         auth.signInAnonymously()
-            .addOnSuccessListener { listenToEntries() }
+            .addOnSuccessListener { startListening() }
             .addOnFailureListener {
                 binding.swipeRefresh.isRefreshing = false
                 showToast("Błąd połączenia z Firebase")
             }
+    }
+
+    /**
+     * Po powrocie z dłuższego tła samo wpięcie nasłuchu potrafi oddać dane
+     * z pamięci podręcznej, więc dokładamy wymuszony odczyt z serwera —
+     * dzięki temu wpisy dodane w międzyczasie z weba widać od razu.
+     */
+    private fun startListening() {
+        FirestoreSync.prepare(db) { wasStale ->
+            if (isFinishing || isDestroyed) return@prepare
+            listenToEntries()
+            if (wasStale) refreshFromServer(manual = false)
+        }
     }
 
     private fun saveEntry() {
@@ -203,7 +225,11 @@ class WeightActivity : SwipeNavActivity() {
         calories?.let { data["calories"] = it }
 
         weightsRef().document(date).set(data, com.google.firebase.firestore.SetOptions.merge())
-            .addOnSuccessListener { showToast("Zapisano!") }
+            .addOnSuccessListener {
+                // Formularz zgadza się z bazą — niech znów podąża za jej zmianami.
+                formDirty = false
+                showToast("Zapisano!")
+            }
             .addOnFailureListener { showToast("Błąd zapisu") }
     }
 
@@ -222,20 +248,25 @@ class WeightActivity : SwipeNavActivity() {
         }
     }
 
-    /** Gest w dół — wymusza odczyt z serwera, z pominięciem lokalnej pamięci podręcznej. */
-    private fun refreshFromServer() {
+    /**
+     * Gest w dół (a także powrót z tła, [manual] = false) — wymusza odczyt
+     * z serwera, z pominięciem lokalnej pamięci podręcznej.
+     */
+    private fun refreshFromServer(manual: Boolean = true) {
         if (auth.currentUser == null) {
             signInAndListen()
             return
         }
+        binding.swipeRefresh.isRefreshing = true
         entriesQuery().get(Source.SERVER)
             .addOnSuccessListener { snapshot ->
-                applyDocuments(snapshot.documents)
                 binding.swipeRefresh.isRefreshing = false
+                applyDocuments(snapshot.documents)
+                if (manual) showToast(getString(R.string.refresh_done))
             }
             .addOnFailureListener {
                 binding.swipeRefresh.isRefreshing = false
-                showToast(getString(R.string.refresh_failed))
+                if (manual) showToast(getString(R.string.refresh_failed))
             }
     }
 
@@ -246,10 +277,8 @@ class WeightActivity : SwipeNavActivity() {
             Triple(date, weight, doc.getLong("calories"))
         }
 
-        if (!initialPrefillDone) {
-            initialPrefillDone = true
-            prefillFormForDate(binding.etDate.text.toString())
-        }
+        // Formularz podąża za bazą, dopóki użytkownik sam czegoś nie wpisał.
+        if (!formDirty) prefillFormForDate(binding.etDate.text.toString())
         renderList(cachedEntries)
     }
 
