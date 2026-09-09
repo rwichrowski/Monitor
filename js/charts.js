@@ -484,13 +484,16 @@ function renderCaloriesVsWeight3() {
         canvasId: 'caloriesWeight3Chart',
         warnId: 'caloriesWeight3Warning',
         windowDays: 3,
+        displayDays: 30,
         prevInstance: caloriesWeight3Instance
     });
 }
 
 // Wspólny silnik wykresu "Spożyte kcal vs zmiana wagi" — średnia krocząca o
-// konfigurowalnym oknie (windowDays). Zwraca utworzoną instancję Chart.js (lub null).
-function drawCaloriesVsWeight({ canvasId, warnId, windowDays, prevInstance }) {
+// konfigurowalnym oknie (windowDays). `displayDays` ogranicza widoczny zakres do
+// ostatnich N dni (średnie liczone są nadal z pełnych danych, więc pierwsze
+// widoczne punkty mają komplet okna). Zwraca instancję Chart.js (lub null).
+function drawCaloriesVsWeight({ canvasId, warnId, windowDays, displayDays, prevInstance }) {
     const canvas = document.getElementById(canvasId);
     if (!canvas) return null;
     const ctx = canvas.getContext('2d');
@@ -530,13 +533,19 @@ function drawCaloriesVsWeight({ canvasId, warnId, windowDays, prevInstance }) {
     };
 
     // Waga: średnia z okna [D−(windowDays−1) … D]; kcal: okno przesunięte o dzień [D−windowDays … D−1]
-    const weightAvg = days.map((_, i) => avgInWindow(i, 0, windowDays - 1, 'weight'));
-    const kcalAvg = days.map((_, i) => avgInWindow(i, 1, windowDays, 'calories'));
+    const weightAvgAll = days.map((_, i) => avgInWindow(i, 0, windowDays - 1, 'weight'));
+    const kcalAvgAll = days.map((_, i) => avgInWindow(i, 1, windowDays, 'calories'));
+
+    // Przycięcie do widocznego zakresu — baza zmiany wagi to początek tego zakresu
+    const fromIdx = displayDays ? Math.max(0, days.length - displayDays) : 0;
+    const viewDays = days.slice(fromIdx);
+    const weightAvg = weightAvgAll.slice(fromIdx);
+    const kcalAvg = kcalAvgAll.slice(fromIdx);
 
     const baseIdx = weightAvg.findIndex(v => v !== null);
     const baseWeight = baseIdx >= 0 ? weightAvg[baseIdx] : null;
 
-    const labels = days.map(d => `${d.slice(8, 10)}.${d.slice(5, 7)}`);
+    const labels = viewDays.map(d => `${d.slice(8, 10)}.${d.slice(5, 7)}`);
     const weightChanges = weightAvg.map(v =>
         (v === null || baseWeight === null) ? null : +((v - baseWeight).toFixed(2)));
     const avgCalories = kcalAvg.map(v => v === null ? null : Math.round(v));
@@ -588,9 +597,16 @@ function drawCaloriesVsWeight({ canvasId, warnId, windowDays, prevInstance }) {
             plugins: {
                 tooltip: {
                     callbacks: {
-                        label: (item) => item.datasetIndex === 0
-                            ? `Spożyte: ${item.raw} kcal/dzień`
-                            : `Waga: ${item.raw > 0 ? '+' : ''}${item.raw} kg`
+                        label: (item) => {
+                            if (item.datasetIndex === 0) return `Spożyte: ${item.raw} kcal/dzień`;
+                            // Druga linia: zmiana wagi, trzecia: waga bazowa → średnia krocząca tego dnia
+                            const lines = [`Zmiana wagi: ${item.raw > 0 ? '+' : ''}${item.raw}`];
+                            const current = weightAvg[item.dataIndex];
+                            if (baseWeight !== null && current !== null && current !== undefined) {
+                                lines.push(`${baseWeight.toFixed(1)} → ${current.toFixed(1)} kg`);
+                            }
+                            return lines;
+                        }
                     }
                 }
             },
