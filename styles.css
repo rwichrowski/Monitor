@@ -19,7 +19,26 @@ select option { background: #1e293b; }
 .activity-tile label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.625rem; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em; opacity: 0.6; }
 .activity-tile input { width: 100%; font-size: 1.05rem; font-weight: 700; background: #020617; }
 
-/* Kalendarz aktywności */
+/* Plan tygodnia */
+.plan-row { background: #0b1322; border: 1px solid #1e293b; border-radius: 0.75rem; padding: 0.7rem 0.85rem; display: flex; flex-direction: column; gap: 0.45rem; cursor: pointer; transition: border-color .15s, background .15s; }
+.plan-row:hover { border-color: #3b82f6; background: #111c30; }
+.plan-row.no-plan { opacity: 0.5; }
+.plan-head, .plan-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.plan-name { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; font-weight: 700; }
+.plan-vals { font-size: 0.78rem; opacity: 0.8; white-space: nowrap; }
+.plan-vals b { font-size: 0.95rem; }
+.plan-bar { position: relative; height: 0.5rem; background: #1e293b; border-radius: 999px; }
+.plan-fill { height: 100%; border-radius: 999px; transition: width .3s; }
+.plan-marker { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #e2e8f0; border-radius: 1px; }
+.plan-foot { font-size: 0.68rem; font-weight: 600; }
+.plan-meta { display: inline-flex; align-items: center; gap: 0.2rem; opacity: 0.5; white-space: nowrap; }
+.plan-summary-chip { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.25rem 0.6rem; border: 1px solid currentColor; border-radius: 999px; }
+
+/* Kalendarz aktywności — 7 dni + kolumna statusu planu tygodnia */
+.cal-weeks { grid-template-columns: repeat(7, minmax(0, 1fr)) 2.75rem; }
+.cal-week-badge { display: flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 0.6rem; font-size: 0.8rem; font-weight: 800; cursor: help; }
+.cal-week-badge.current { border-style: dashed; }
+.cal-week-badge.future { cursor: default; }
 .cal-cell { min-height: 124px; background: #0b1322; border: 1px solid #1e293b; border-radius: 0.6rem; padding: 0.45rem 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; overflow: hidden; cursor: pointer; transition: border-color .15s, background .15s; }
 .cal-cell:hover { border-color: #3b82f6; background: #111c30; }
 .cal-cell.today { border-color: #3b82f6; box-shadow: inset 0 0 0 1px #3b82f6; }

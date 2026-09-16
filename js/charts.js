@@ -96,6 +96,8 @@ async function loadFullHistory() {
         renderCaloriesVsWeight();
         renderCaloriesVsWeight3();
         renderActivityProgress();
+        renderWeeklyPlan();
+        if (typeof lucide !== 'undefined') lucide.createIcons();
     } catch (e) {
         btns.forEach(b => { b.disabled = false; b.textContent = 'Załaduj pełną historię'; });
         console.error(e);
@@ -105,21 +107,25 @@ async function loadFullHistory() {
 }
 window.loadFullHistory = loadFullHistory;
 
-// ── Postęp aktywności: Score (siła nawyku) + historia ─────────────────────
-// Inspiracja: Loop Habit Tracker. Aktywności są ilościowe (km/min/powt.), więc
-// "dzień zrobiony" to proporcja dziennego celu (ucięta do 1), a Score to jej
-// wygładzona średnia wykładnicza (rośnie przy regularności, opada przy przerwach).
+// ── Plan tygodniowy i postęp aktywności (Score, seria, historia) ──────────
+// Plan to dwa progi na tydzień kalendarzowy (poniedziałek–niedziela):
+//   minimum — tydzień zaliczony, cel — tydzień bardzo dobry.
+// Puste minimum = aktywność bez planu (nie wlicza się do "minimum X/Y").
+// Plany żyją w Firestore (settings/activityPlans, patrz firebase.js) — wspólne dla urządzeń.
 //
-// Konfiguracja 6 aktywności: pole w Firestore, etykieta, jednostka, kolor,
-// domyślny cel dzienny (nadpisywalny przez użytkownika, per aktywność).
+// Konfiguracja 6 aktywności: pole w Firestore, etykieta, jednostka, kolor.
+// Aktywność bez zapisanego planu jest "bez planu" — plan ustawia się w karcie "Postęp i cele".
 const PROGRESS_ACTIVITIES = [
-    { field: 'trucht_km',     label: 'Trucht',        unit: 'km',   color: '#60a5fa', defaultDailyGoal: 5 },
-    { field: 'rower_km',      label: 'Rower',         unit: 'km',   color: '#4ade80', defaultDailyGoal: 15 },
-    { field: 'silownia_min',  label: 'Siłownia',      unit: 'min',  color: '#c084fc', defaultDailyGoal: 45 },
-    { field: 'podciagniecia', label: 'Podciągnięcia', unit: 'szt.', color: '#fbbf24', defaultDailyGoal: 20 },
-    { field: 'pompki',        label: 'Pompki',        unit: 'szt.', color: '#fb7185', defaultDailyGoal: 50 },
-    { field: 'roller_ab',     label: 'Roller AB',     unit: 'szt.', color: '#22d3ee', defaultDailyGoal: 20 },
+    { field: 'trucht_km',     label: 'Trucht',        unit: 'km',   color: '#60a5fa' },
+    { field: 'rower_km',      label: 'Rower',         unit: 'km',   color: '#4ade80' },
+    { field: 'silownia_min',  label: 'Siłownia',      unit: 'min',  color: '#c084fc' },
+    { field: 'podciagniecia', label: 'Podciągnięcia', unit: 'szt.', color: '#fbbf24' },
+    { field: 'pompki',        label: 'Pompki',        unit: 'szt.', color: '#fb7185' },
+    { field: 'roller_ab',     label: 'Roller AB',     unit: 'szt.', color: '#22d3ee' },
 ];
+
+// Kolory statusu tygodnia: poniżej minimum / minimum / cel.
+const PLAN_STATUS_COLORS = { below: '#f87171', min: '#fbbf24', goal: '#4ade80' };
 
 const PROGRESS_MONTHS_SHORT = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze',
     'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
@@ -134,43 +140,58 @@ const PROGRESS_PERIODS = [
 // Współczynnik wygładzania EMA — okres półtrwania ~13 dni (jak w Loop Habit Tracker).
 const SCORE_MULT = Math.pow(0.5, 1 / 13);
 
-// Przybliżenie miesiąca dla przeliczania cel dzienny ↔ miesięczny w polach formularza.
-const GOAL_MONTH_DAYS = 30;
-
-function getActivityDailyGoals() {
-    try { return JSON.parse(localStorage.getItem('activityDailyGoals')) || {}; }
-    catch { return {}; }
+// Plan aktywności znormalizowany do liczb: min/goal = 0 oznacza brak progu.
+// Cel nie większy od minimum jest ignorowany (liczy się tylko minimum).
+function getActivityPlan(field) {
+    const raw = activityPlans[field] || {};
+    const min = raw.min > 0 ? raw.min : 0;
+    const goal = raw.goal > min ? raw.goal : 0;
+    return { min, goal, hasPlan: min > 0 };
 }
 
-function getActivityDailyGoal(field) {
-    const goals = getActivityDailyGoals();
-    if (goals[field] != null) return goals[field];
-    const cfg = PROGRESS_ACTIVITIES.find(a => a.field === field);
-    return cfg ? cfg.defaultDailyGoal : 0;
+// Status sumy tygodnia względem planu: none | below | min | goal.
+function planStatus(sum, plan) {
+    if (!plan.hasPlan) return 'none';
+    const s = round1(sum);
+    if (plan.goal && s >= plan.goal) return 'goal';
+    if (s >= plan.min) return 'min';
+    return 'below';
 }
 
-// Zapis celu do localStorage (źródłem prawdy jest cel dzienny). Wywoływane z obu
-// pól — dziennego (wartość wprost) i miesięcznego (dzielone przez ~30 dni).
-function persistDailyGoal(dailyVal) {
-    const goals = getActivityDailyGoals();
-    if (!isNaN(dailyVal) && dailyVal > 0) goals[progressActivity] = dailyVal;
-    else delete goals[progressActivity];
-    localStorage.setItem('activityDailyGoals', JSON.stringify(goals));
+// Zapis planu z pól karty "Postęp i cele". UI odświeża się od razu z pamięci,
+// a zapis do Firestore jest opóźniony (debounce per aktywność), żeby nie pisać przy każdym znaku.
+const planSaveTimers = {};
+window.saveActivityPlanInputs = () => {
+    const field = progressActivity;
+    const min = parseFloat(document.getElementById('progressWeeklyMin').value);
+    const goal = parseFloat(document.getElementById('progressWeeklyGoal').value);
+    const plan = { min: min > 0 ? min : null, goal: goal > 0 ? goal : null };
+    activityPlans = { ...activityPlans, [field]: plan };
+
+    renderWeeklyPlan();
+    renderActivityCalendar();
     renderActivityProgress();
-}
+    if (typeof lucide !== 'undefined') lucide.createIcons();
 
-window.saveActivityDailyGoal = () => {
-    persistDailyGoal(parseFloat(document.getElementById('progressGoal').value));
-};
-
-window.saveActivityMonthlyGoal = () => {
-    const monthlyVal = parseFloat(document.getElementById('progressMonthlyGoal').value);
-    persistDailyGoal(monthlyVal / GOAL_MONTH_DAYS);
+    clearTimeout(planSaveTimers[field]);
+    planSaveTimers[field] = setTimeout(() => {
+        saveActivityPlan(field, plan).catch(e => {
+            console.error(e);
+            showToast("Błąd zapisu planu");
+        });
+    }, 700);
 };
 
 window.selectProgressActivity = (field) => {
     progressActivity = field;
     renderActivityProgress();
+};
+
+// Klik w wiersz planu tygodnia — wybiera aktywność i przewija do karty postępu (tam edycja planu).
+window.openActivityPlan = (field) => {
+    progressActivity = field;
+    renderActivityProgress();
+    document.getElementById('progressCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 
 window.selectProgressPeriod = (period) => {
@@ -220,16 +241,45 @@ function dailyTotals(source, field) {
     return { byDate, first };
 }
 
-// Ciągła seria dzienna Score (0–100): EMA proporcji dziennego celu (uciętej do 1).
-function computeScoreSeries(byDate, first, dailyGoal) {
+// Suma `days` kolejnych dni od daty `from` (włącznie).
+function rangeSum(byDate, from, days) {
+    let sum = 0;
+    const d = new Date(from);
+    for (let i = 0; i < days; i++, d.setDate(d.getDate() + 1)) sum += byDate[toYMD(d)] || 0;
+    return sum;
+}
+
+// Seria tygodni z wykonanym minimum. Bieżący (niedokończony) tydzień wydłuża serię,
+// gdy minimum jest już zrobione, ale jej nie przerywa, gdy jeszcze nie jest.
+// Uwaga: przeszłe tygodnie oceniane są według bieżącego planu.
+function computeStreak(byDate, first, plan) {
+    if (!plan.hasPlan || !first) return { current: 0, best: 0 };
+    const thisMon = mondayOf(new Date());
+    let run = 0, best = 0;
+    for (let w = mondayOf(parseYMD(first)); w <= thisMon; w.setDate(w.getDate() + 7)) {
+        const ok = planStatus(rangeSum(byDate, w, 7), plan) !== 'below';
+        if (ok) { run++; best = Math.max(best, run); }
+        else if (w.getTime() !== thisMon.getTime()) run = 0;
+    }
+    return { current: run, best };
+}
+
+// Ciągła seria dzienna Score (0–100): EMA stopnia realizacji planu tygodniowego,
+// liczonego dla każdego dnia z kroczącej sumy 7 dni (ucięta do 1). Odniesieniem jest
+// cel (lub minimum, gdy celu brak); bez planu dzień liczy się binarnie (suma 7 dni > 0).
+function computeScoreSeries(byDate, first, plan) {
     if (!first) return { labels: [], scores: [] };
+    const target = plan.goal || plan.min;
     const start = parseYMD(first);
     const end = new Date(); end.setHours(0, 0, 0, 0);
-    const labels = [], scores = [];
-    let score = 0;
+    const labels = [], scores = [], last7 = [];
+    let score = 0, rolling = 0;
     for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
         const v = byDate[toYMD(d)] || 0;
-        const frac = dailyGoal > 0 ? Math.min(v / dailyGoal, 1) : (v > 0 ? 1 : 0);
+        last7.push(v);
+        rolling += v;
+        if (last7.length > 7) rolling -= last7.shift();
+        const frac = target > 0 ? Math.min(rolling / target, 1) : (rolling > 0 ? 1 : 0);
         score = frac * (1 - SCORE_MULT) + score * SCORE_MULT;
         labels.push(toYMD(d));
         scores.push(+(score * 100).toFixed(1));
@@ -238,11 +288,12 @@ function computeScoreSeries(byDate, first, dailyGoal) {
 }
 
 // Agregacja historii do słupków wg wybranego okresu (day/week/month/year).
-// Zwraca etykiety, wartości (sumy) i wartość celu na słupek (linia odniesienia).
-function computeHistory(byDate, first, period, dailyGoal) {
+// Progi planu skalowane są do długości słupka: tydzień / 7 × liczba dni.
+// `current` oznacza słupek bieżącego, jeszcze niezakończonego okresu.
+function computeHistory(byDate, first, period, plan) {
     const today = new Date(); today.setHours(0, 0, 0, 0);
-    const labels = [], values = [], targets = [];
-    if (!first) return { labels, values, targets };
+    const labels = [], values = [], days = [], current = [];
+    if (!first) return { labels, values, mins: [], goals: [], current };
 
     if (period === 'day') {
         const cfg = PROGRESS_PERIODS.find(p => p.id === 'day');
@@ -252,22 +303,20 @@ function computeHistory(byDate, first, period, dailyGoal) {
         for (let d = new Date(from); d <= today; d.setDate(d.getDate() + 1)) {
             labels.push(dayLabel(d));
             values.push(round1(byDate[toYMD(d)] || 0));
-            targets.push(dailyGoal || 0);
+            days.push(1);
+            current.push(d.getTime() === today.getTime());
         }
     } else if (period === 'week') {
         const cfg = PROGRESS_PERIODS.find(p => p.id === 'week');
-        const from = mondayOf(today); from.setDate(from.getDate() - 7 * (cfg.weeks - 1));
+        const thisMon = mondayOf(today);
+        const from = new Date(thisMon); from.setDate(from.getDate() - 7 * (cfg.weeks - 1));
         const firstMon = mondayOf(parseYMD(first));
         if (from < firstMon) from.setTime(firstMon.getTime());
         for (let w = new Date(from); w <= today; w.setDate(w.getDate() + 7)) {
-            let sum = 0;
-            for (let i = 0; i < 7; i++) {
-                const dd = new Date(w); dd.setDate(dd.getDate() + i);
-                sum += byDate[toYMD(dd)] || 0;
-            }
             labels.push(dayLabel(w));
-            values.push(round1(sum));
-            targets.push(dailyGoal ? dailyGoal * 7 : 0);
+            values.push(round1(rangeSum(byDate, w, 7)));
+            days.push(7);
+            current.push(w.getTime() === thisMon.getTime());
         }
     } else if (period === 'month') {
         const nowYM = toYMD(today).slice(0, 7);
@@ -279,7 +328,8 @@ function computeHistory(byDate, first, period, dailyGoal) {
             const [y, m] = k.split('-');
             labels.push(`${PROGRESS_MONTHS_SHORT[+m - 1]} ${y.slice(2)}`);
             values.push(round1(sums[k] || 0));
-            targets.push(dailyGoal ? dailyGoal * daysInMonth(+y, +m) : 0);
+            days.push(daysInMonth(+y, +m));
+            current.push(k === nowYM);
         });
     } else { // year
         const firstY = +first.slice(0, 4), nowY = today.getFullYear();
@@ -288,13 +338,129 @@ function computeHistory(byDate, first, period, dailyGoal) {
         for (let y = firstY; y <= nowY; y++) {
             labels.push(String(y));
             values.push(round1(sums[y] || 0));
-            targets.push(dailyGoal ? dailyGoal * daysInYear(y) : 0);
+            days.push(daysInYear(y));
+            current.push(y === nowY);
         }
     }
-    return { labels, values, targets };
+    const scale = (weekly) => days.map(n => weekly ? round1(weekly * n / 7) : 0);
+    return { labels, values, mins: scale(plan.min), goals: scale(plan.goal), current };
 }
 
-// Orkiestracja karty "Postęp i cele": zakładki, kafelki, wykres Score i historia.
+// Polska forma "zostało N dni" (licząc dzisiaj).
+function daysLeftText(n) {
+    if (n === 1) return 'został dziś';
+    return n <= 4 ? `zostały ${n} dni` : `zostało ${n} dni`;
+}
+
+// Karta "Plan tygodnia": pasek realizacji bieżącego tygodnia dla wszystkich aktywności.
+function renderWeeklyPlan() {
+    const listEl = document.getElementById('weeklyPlanList');
+    if (!listEl) return;
+
+    const source = allHistoryEntries ?? weightEntries;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const monday = mondayOf(today);
+    const sunday = new Date(monday); sunday.setDate(sunday.getDate() + 6);
+    const last7From = new Date(today); last7From.setDate(last7From.getDate() - 6);
+    const daysLeft = 7 - ((today.getDay() + 6) % 7);
+
+    const rangeEl = document.getElementById('weeklyPlanRange');
+    if (rangeEl) rangeEl.textContent = `${dayLabel(monday)} – ${dayLabel(sunday)} · ${daysLeftText(daysLeft)}`;
+
+    let planned = 0, minDone = 0, goalPlanned = 0, goalDone = 0;
+    listEl.innerHTML = PROGRESS_ACTIVITIES.map(a => {
+        const plan = getActivityPlan(a.field);
+        const { byDate, first } = dailyTotals(source, a.field);
+        const sum = round1(rangeSum(byDate, monday, 7));
+        const last7 = round1(rangeSum(byDate, last7From, 7));
+        const status = planStatus(sum, plan);
+        const icon = CALENDAR_ACTIVITIES.find(c => c.field === a.field);
+        const iconHtml = icon ? `<i data-lucide="${icon.icon}" class="w-4 h-4 ${icon.color}"></i>` : '';
+
+        if (!plan.hasPlan) {
+            return `<div class="plan-row no-plan" onclick="openActivityPlan('${a.field}')">
+                <div class="plan-head">
+                    <span class="plan-name">${iconHtml}${a.label}</span>
+                    <span class="plan-vals">${calFmt(sum)} ${a.unit}</span>
+                </div>
+                <div class="plan-foot"><span>bez planu — kliknij, żeby ustawić</span></div>
+            </div>`;
+        }
+
+        planned++;
+        if (status !== 'below') minDone++;
+        if (plan.goal) { goalPlanned++; if (status === 'goal') goalDone++; }
+
+        const color = PLAN_STATUS_COLORS[status];
+        const top = plan.goal || plan.min;
+        const fillPct = Math.min(sum / top, 1) * 100;
+        const statusText = status === 'goal' ? '★ cel osiągnięty'
+            : status === 'min' ? (plan.goal ? `✓ minimum · do celu ${calFmt(round1(plan.goal - sum))} ${a.unit}` : '✓ minimum')
+            : `brakuje ${calFmt(round1(plan.min - sum))} ${a.unit} do minimum`;
+        const streak = computeStreak(byDate, first, plan).current;
+        const marker = plan.goal
+            ? `<div class="plan-marker" style="left:${plan.min / plan.goal * 100}%" title="minimum"></div>`
+            : '';
+
+        return `<div class="plan-row" onclick="openActivityPlan('${a.field}')">
+            <div class="plan-head">
+                <span class="plan-name">${iconHtml}${a.label}</span>
+                <span class="plan-vals"><b style="color:${color}">${calFmt(sum)}</b> / ${calFmt(plan.min)}${plan.goal ? ` / ${calFmt(plan.goal)}` : ''} ${a.unit}</span>
+            </div>
+            <div class="plan-bar"><div class="plan-fill" style="width:${fillPct}%;background:${color}"></div>${marker}</div>
+            <div class="plan-foot">
+                <span style="color:${color}">${statusText}</span>
+                <span class="plan-meta">ost. 7 dni: ${calFmt(last7)} ${a.unit}${streak ? ` · <i data-lucide="flame" class="w-3 h-3 text-orange-400"></i>${streak} tyg.` : ''}</span>
+            </div>
+        </div>`;
+    }).join('');
+
+    const summaryEl = document.getElementById('weeklyPlanSummary');
+    if (summaryEl) {
+        const chip = (label, done, total, color) => total
+            ? `<span class="plan-summary-chip" style="color:${done === total ? color : '#94a3b8'}">${label} ${done}/${total}</span>`
+            : '';
+        summaryEl.innerHTML = planned
+            ? chip('minimum', minDone, planned, PLAN_STATUS_COLORS.min) + chip('cel', goalDone, goalPlanned, PLAN_STATUS_COLORS.goal)
+            : '<span class="plan-summary-chip">brak planu</span>';
+    }
+}
+window.renderWeeklyPlan = renderWeeklyPlan;
+
+// Plakietka statusu tygodnia w kalendarzu (kolumna po niedzieli).
+// `entryByDate` — mapa data → wpis dnia; `monday` — poniedziałek danego wiersza.
+function weekPlanBadge(monday, entryByDate) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    if (monday > today) return '<div class="cal-week-badge future"></div>';
+    const isCurrent = monday.getTime() === mondayOf(today).getTime();
+
+    let planned = 0, minDone = 0, goalPlanned = 0, goalDone = 0;
+    const details = [];
+    PROGRESS_ACTIVITIES.forEach(a => {
+        const plan = getActivityPlan(a.field);
+        if (!plan.hasPlan) return;
+        let sum = 0;
+        const d = new Date(monday);
+        for (let i = 0; i < 7; i++, d.setDate(d.getDate() + 1)) sum += entryByDate[toYMD(d)]?.[a.field] || 0;
+        const status = planStatus(sum, plan);
+        planned++;
+        if (status !== 'below') minDone++;
+        if (plan.goal) { goalPlanned++; if (status === 'goal') goalDone++; }
+        const mark = status === 'goal' ? '★' : status === 'min' ? '✓' : '✗';
+        details.push(`${a.label}: ${calFmt(round1(sum))} / ${calFmt(plan.min)} ${a.unit} ${mark}`);
+    });
+    if (!planned) return '<div class="cal-week-badge"></div>';
+
+    let text, color;
+    if (minDone === planned && goalPlanned && goalDone === goalPlanned) { text = '★'; color = PLAN_STATUS_COLORS.goal; }
+    else if (minDone === planned) { text = '✓'; color = PLAN_STATUS_COLORS.min; }
+    else { text = `${minDone}/${planned}`; color = isCurrent ? '#94a3b8' : PLAN_STATUS_COLORS.below; }
+
+    const title = `Minimum ${minDone}/${planned}${goalPlanned ? `, cel ${goalDone}/${goalPlanned}` : ''}\n${details.join('\n')}`;
+    return `<div class="cal-week-badge${isCurrent ? ' current' : ''}" style="color:${color};border-color:${color}55" title="${title}">${text}</div>`;
+}
+
+// Orkiestracja karty "Postęp i cele": zakładki, plan, kafelki, wykres Score i historia.
 // Źródło danych: allHistoryEntries (pełna historia) lub weightEntries (30 dni).
 function renderActivityProgress() {
     const cfg = PROGRESS_ACTIVITIES.find(a => a.field === progressActivity) || PROGRESS_ACTIVITIES[0];
@@ -320,13 +486,14 @@ function renderActivityProgress() {
         }).join('');
     }
 
-    // Pola celu (nie nadpisuj tego, które jest właśnie edytowane) + jednostka.
-    // Cel dzienny to źródło prawdy; miesięczny = dzienny × ~30 dni.
-    const dailyGoal = getActivityDailyGoal(cfg.field);
-    const goalInput = document.getElementById('progressGoal');
-    if (goalInput && document.activeElement !== goalInput) goalInput.value = dailyGoal ? round1(dailyGoal) : '';
-    const monthlyInput = document.getElementById('progressMonthlyGoal');
-    if (monthlyInput && document.activeElement !== monthlyInput) monthlyInput.value = dailyGoal ? Math.round(dailyGoal * GOAL_MONTH_DAYS) : '';
+    // Pola planu (nie nadpisuj tego, które jest właśnie edytowane) + jednostka.
+    // Pola pokazują zapisane wartości wprost (np. cel ≤ minimum), a nie znormalizowany plan.
+    const plan = getActivityPlan(cfg.field);
+    const rawPlan = activityPlans[cfg.field] || {};
+    const minInput = document.getElementById('progressWeeklyMin');
+    if (minInput && document.activeElement !== minInput) minInput.value = rawPlan.min > 0 ? rawPlan.min : '';
+    const goalInput = document.getElementById('progressWeeklyGoal');
+    if (goalInput && document.activeElement !== goalInput) goalInput.value = rawPlan.goal > 0 ? rawPlan.goal : '';
     const unitEl = document.getElementById('progressUnit');
     if (unitEl) unitEl.textContent = cfg.unit;
 
@@ -338,7 +505,7 @@ function renderActivityProgress() {
     const gridColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(100,116,139,0.15)';
 
     // ── Kafelki ──
-    const { labels: scoreLabels, scores } = computeScoreSeries(byDate, first, dailyGoal);
+    const { labels: scoreLabels, scores } = computeScoreSeries(byDate, first, plan);
     const scoreNow = scores.length ? scores[scores.length - 1] : 0;
     const scorePrev = scores.length > 30 ? scores[scores.length - 1 - 30] : (scores.length ? scores[0] : 0);
     const scoreDelta = Math.round(scoreNow - scorePrev);
@@ -350,7 +517,15 @@ function renderActivityProgress() {
         ? `${scoreDelta >= 0 ? '+' : ''}${scoreDelta} pp / 30 dni`
         : 'brak danych';
 
-    const nowYM = new Date().toISOString().slice(0, 7);
+    const streak = computeStreak(byDate, first, plan);
+    const streakEl = document.getElementById('progressStreak');
+    const streakSubEl = document.getElementById('progressStreakSub');
+    if (streakEl) streakEl.textContent = plan.hasPlan ? `${streak.current} tyg.` : '-';
+    if (streakSubEl) streakSubEl.textContent = plan.hasPlan
+        ? `rekord: ${streak.best} tyg.${allHistoryEntries ? '' : ' (30 dni)'}`
+        : 'ustaw minimum';
+
+    const nowYM = toYMD(new Date()).slice(0, 7);
     let currSum = 0, currDays = 0;
     Object.keys(byDate).forEach(dt => {
         if (dt.slice(0, 7) === nowYM && byDate[dt] > 0) { currSum += byDate[dt]; currDays++; }
@@ -415,33 +590,37 @@ function renderActivityProgress() {
         }
     }
 
-    // ── Wykres historii (słupki + linia celu) ──
+    // ── Wykres historii (słupki + linie minimum i celu) ──
     const canvas = document.getElementById('activityProgressChart');
     if (canvas) {
         if (activityProgressInstance) activityProgressInstance.destroy();
-        const hist = computeHistory(byDate, first, progressPeriod, dailyGoal);
+        const hist = computeHistory(byDate, first, progressPeriod, plan);
         if (hist.labels.length) {
+            // Słupki tygodni/miesięcy/lat kolorowane statusem planu. Dzień zostaje w kolorze
+            // aktywności (dzienny ułamek planu nic nie mówi), a bieżący okres dostaje kolor
+            // statusu dopiero po osiągnięciu minimum — w trakcie nie jest jeszcze "porażką".
+            const barColor = hist.values.map((v, i) => {
+                if (progressPeriod === 'day' || !plan.hasPlan) return cfg.color;
+                const status = planStatus(v, { min: hist.mins[i], goal: hist.goals[i], hasPlan: true });
+                if (hist.current[i] && status === 'below') return cfg.color;
+                return PLAN_STATUS_COLORS[status];
+            });
             const datasets = [{
                 type: 'bar',
                 label: `Suma (${cfg.unit})`,
                 data: hist.values,
-                backgroundColor: cfg.color + '99',
-                borderColor: cfg.color,
+                backgroundColor: barColor.map(c => c + '99'),
+                borderColor: barColor,
                 borderWidth: 1,
-                order: 2
+                order: 3
             }];
-            if (dailyGoal > 0) {
-                datasets.push({
-                    type: 'line',
-                    label: 'Cel',
-                    data: hist.targets,
-                    borderColor: '#f59e0b',
-                    borderDash: [6, 4],
-                    borderWidth: 2,
-                    pointRadius: 0,
-                    order: 1
-                });
-            }
+            const line = (label, data, color) => ({
+                type: 'line', label, data,
+                borderColor: color, borderDash: [6, 4], borderWidth: 2, pointRadius: 0
+            });
+            if (plan.hasPlan) datasets.push({ ...line('Minimum', hist.mins, PLAN_STATUS_COLORS.min), order: 2 });
+            if (plan.goal) datasets.push({ ...line('Cel', hist.goals, PLAN_STATUS_COLORS.goal), order: 1 });
+
             activityProgressInstance = new Chart(canvas.getContext('2d'), {
                 data: { labels: hist.labels, datasets },
                 options: {

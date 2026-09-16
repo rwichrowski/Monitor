@@ -288,17 +288,30 @@
                 </button>
             </div>
 
+            <!-- Plan tygodnia -->
+            <div class="card">
+                <div class="flex items-start justify-between gap-3 flex-wrap mb-4">
+                    <div>
+                        <h2 class="font-semibold text-lg">Plan tygodnia</h2>
+                        <p id="weeklyPlanRange" class="text-xs opacity-40">-</p>
+                    </div>
+                    <div id="weeklyPlanSummary" class="flex gap-2 flex-wrap"></div>
+                </div>
+                <div id="weeklyPlanList" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+                <p class="text-[10px] opacity-40 mt-3">Pasek: znacznik = minimum, koniec = cel. Kliknij aktywność, żeby zmienić jej plan.</p>
+            </div>
+
             <!-- Kalendarz miesięczny -->
             <div class="card">
                 <div class="flex items-baseline justify-between mb-4">
                     <h2 class="font-semibold text-lg">Kalendarz aktywności</h2>
                     <span id="calendarMonthLabel" class="text-sm font-semibold opacity-70">—</span>
                 </div>
-                <p class="text-xs opacity-40 mb-3">Ostatnie 4 tygodnie — wszystkie aktywności dnia, brak oznaczony „–".</p>
-                <div class="grid grid-cols-7 gap-1.5 mb-1.5 text-[10px] uppercase font-bold opacity-40 text-center">
-                    <div>Pn</div><div>Wt</div><div>Śr</div><div>Cz</div><div>Pt</div><div>So</div><div>Nd</div>
+                <p class="text-xs opacity-40 mb-3">Ostatnie 4 tygodnie — wszystkie aktywności dnia, brak oznaczony „–". Ostatnia kolumna to plan tygodnia: ✓ minimum, ★ cel, X/Y — ile aktywności osiągnęło minimum.</p>
+                <div class="grid cal-weeks gap-1.5 mb-1.5 text-[10px] uppercase font-bold opacity-40 text-center">
+                    <div>Pn</div><div>Wt</div><div>Śr</div><div>Cz</div><div>Pt</div><div>So</div><div>Nd</div><div>Plan</div>
                 </div>
-                <div id="calendarGrid" class="grid grid-cols-7 gap-1.5"></div>
+                <div id="calendarGrid" class="grid cal-weeks gap-1.5"></div>
             </div>
 
             <!-- Tabela dzienna -->
@@ -324,11 +337,11 @@
             </div>
 
             <!-- Postęp i cele -->
-            <div class="card space-y-4">
+            <div id="progressCard" class="card space-y-4 scroll-mt-4">
                 <div class="flex items-start justify-between gap-3 flex-wrap">
                     <div>
                         <h2 class="font-semibold text-lg">Postęp i cele</h2>
-                        <p class="text-xs opacity-40">Siła nawyku (Score) i historia wybranej aktywności — inspirowane Loop Habit Tracker.</p>
+                        <p class="text-xs opacity-40">Plan tygodniowy (minimum i cel), regularność (Score), seria tygodni i historia — inspirowane Loop Habit Tracker.</p>
                     </div>
                     <button id="loadHistoryBtn2" onclick="loadFullHistory()"
                         class="text-xs px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 transition-colors disabled:opacity-50 shrink-0">
@@ -338,17 +351,17 @@
 
                 <div id="progressActivityTabs" class="flex flex-wrap gap-2"></div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div class="activity-tile">
-                        <label><i data-lucide="target" class="w-3.5 h-3.5 text-amber-400"></i> Cel (<span id="progressUnit">km</span>)</label>
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div class="activity-tile col-span-2 lg:col-span-1">
+                        <label><i data-lucide="target" class="w-3.5 h-3.5 text-amber-400"></i> Plan / tydzień (<span id="progressUnit">km</span>)</label>
                         <div class="flex gap-2">
                             <div class="flex-1 flex flex-col gap-0.5">
-                                <input type="number" id="progressGoal" step="1" min="0" placeholder="0" oninput="saveActivityDailyGoal()">
-                                <span class="text-[9px] uppercase font-bold opacity-40">dziennie</span>
+                                <input type="number" id="progressWeeklyMin" step="1" min="0" placeholder="brak" oninput="saveActivityPlanInputs()">
+                                <span class="text-[9px] uppercase font-bold text-amber-400">minimum</span>
                             </div>
                             <div class="flex-1 flex flex-col gap-0.5">
-                                <input type="number" id="progressMonthlyGoal" step="1" min="0" placeholder="0" oninput="saveActivityMonthlyGoal()">
-                                <span class="text-[9px] uppercase font-bold opacity-40">/ mies. (≈30 dni)</span>
+                                <input type="number" id="progressWeeklyGoal" step="1" min="0" placeholder="brak" oninput="saveActivityPlanInputs()">
+                                <span class="text-[9px] uppercase font-bold text-green-400">cel</span>
                             </div>
                         </div>
                     </div>
@@ -356,6 +369,11 @@
                         <label><i data-lucide="flame" class="w-3.5 h-3.5 text-orange-400"></i> Score</label>
                         <p id="progressScore" class="text-lg font-bold text-orange-400 leading-tight">-</p>
                         <p id="progressScoreSub" class="text-[10px] opacity-40 normal-case font-medium">-</p>
+                    </div>
+                    <div class="activity-tile">
+                        <label><i data-lucide="flame" class="w-3.5 h-3.5 text-amber-400"></i> Seria tygodni</label>
+                        <p id="progressStreak" class="text-lg font-bold text-amber-400 leading-tight">-</p>
+                        <p id="progressStreakSub" class="text-[10px] opacity-40 normal-case font-medium">-</p>
                     </div>
                     <div class="activity-tile">
                         <label><i data-lucide="calendar-check" class="w-3.5 h-3.5 text-blue-400"></i> Ten miesiąc</label>
@@ -367,7 +385,7 @@
                 <div>
                     <div class="flex items-center gap-2 mb-2">
                         <i data-lucide="activity" class="w-4 h-4 text-orange-400"></i>
-                        <span class="text-sm font-semibold opacity-70">Score — siła nawyku (%)</span>
+                        <span class="text-sm font-semibold opacity-70">Score — regularność planu (%)</span>
                     </div>
                     <div class="h-[170px]">
                         <canvas id="activityScoreChart"></canvas>

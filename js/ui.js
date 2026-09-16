@@ -55,6 +55,7 @@ function fillActivityFormForDate(date) {
 function updateUI() {
     renderTable();
     renderActivityTable();
+    renderWeeklyPlan();
     renderActivityCalendar();
     renderActivityProgress();
     renderChart();
@@ -309,6 +310,12 @@ function renderActivityCalendar() {
     let cells = '';
     const cursor = new Date(start);
     for (let i = 0; i < CALENDAR_WEEKS * 7; i++, cursor.setDate(cursor.getDate() + 1)) {
+        // Po każdej niedzieli (8. kolumna siatki) plakietka statusu planu tygodnia.
+        if (i > 0 && i % 7 === 0) {
+            const monday = new Date(cursor);
+            monday.setDate(monday.getDate() - 7);
+            cells += weekPlanBadge(monday, byDate);
+        }
         const dateStr = calDateStr(cursor);
         // Pierwszy dzień miesiąca dostaje nazwę miesiąca — inaczej ciąg tygodni traci orientację.
         const dayLabel = cursor.getDate() === 1
@@ -338,6 +345,9 @@ function renderActivityCalendar() {
             <div class="cal-acts">${chips}</div>
         </div>`;
     }
+    const lastMonday = new Date(cursor);
+    lastMonday.setDate(lastMonday.getDate() - 7);
+    cells += weekPlanBadge(lastMonday, byDate);
     grid.innerHTML = cells;
 }
 

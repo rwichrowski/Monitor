@@ -64,7 +64,48 @@ const startSync = () => {
     }, (error) => {
         console.error("Firestore error:", error);
     });
+
+    // Plan tygodniowy aktywności (minimum + cel) — wspólny dla wszystkich urządzeń.
+    plansDocRef().onSnapshot((doc) => {
+        if (doc.exists) {
+            activityPlans = doc.data() || {};
+        } else {
+            migrateLegacyDailyGoals();
+        }
+        if (weightEntries.length) updateUI();
+    }, (error) => {
+        console.error("Firestore plans error:", error);
+    });
 };
+
+function plansDocRef() {
+    return db.collection('artifacts').doc(appId)
+             .collection('users').doc(getUid())
+             .collection('settings').doc('activityPlans');
+}
+
+// Jednorazowa migracja: dawne cele dzienne z localStorage (activityDailyGoals) →
+// plan tygodniowy w Firestore (cel = dzienny × 7, minimum = połowa celu).
+function migrateLegacyDailyGoals() {
+    let legacy = {};
+    try { legacy = JSON.parse(localStorage.getItem('activityDailyGoals')) || {}; } catch { legacy = {}; }
+    const fields = Object.keys(legacy).filter(f => legacy[f] > 0);
+    if (!fields.length) return;
+    const plans = {};
+    fields.forEach(f => {
+        const goal = Math.round(legacy[f] * 7);
+        plans[f] = { min: Math.round(goal / 2), goal };
+    });
+    activityPlans = plans;
+    plansDocRef().set(plans, { merge: true })
+        .then(() => localStorage.removeItem('activityDailyGoals'))
+        .catch(e => console.error("Plans migration error:", e));
+}
+
+// Zapis planu jednej aktywności (merge — pozostałe aktywności zostają nietknięte).
+function saveActivityPlan(field, plan) {
+    return plansDocRef().set({ [field]: plan }, { merge: true });
+}
 
 window.addEntry = async () => {
     const weightInput = document.getElementById('weightValue');
