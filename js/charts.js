@@ -97,6 +97,7 @@ async function loadFullHistory() {
         renderCaloriesVsWeight3();
         renderActivityProgress();
         renderWeeklyPlan();
+        renderRolling7Plan();
         if (typeof lucide !== 'undefined') lucide.createIcons();
     } catch (e) {
         btns.forEach(b => { b.disabled = false; b.textContent = 'Załaduj pełną historię'; });
@@ -169,6 +170,7 @@ window.saveActivityPlanInputs = () => {
     activityPlans = { ...activityPlans, [field]: plan };
 
     renderWeeklyPlan();
+    renderRolling7Plan();
     renderActivityCalendar();
     renderActivityProgress();
     if (typeof lucide !== 'undefined') lucide.createIcons();
@@ -351,28 +353,22 @@ function daysLeftText(n) {
     if (n === 1) return 'został dziś';
     return n <= 4 ? `zostały ${n} dni` : `zostało ${n} dni`;
 }
-
-// Karta "Plan tygodnia": pasek realizacji bieżącego tygodnia dla wszystkich aktywności.
-function renderWeeklyPlan() {
-    const listEl = document.getElementById('weeklyPlanList');
+// Karta planu: pasek realizacji dla wszystkich aktywności w zadanym oknie 7 dni.
+// `from` — pierwszy dzień okna; `ids` — identyfikatory elementów karty;
+// `metaFor(ctx)` — dodatkowy tekst po prawej w stopce wiersza.
+function renderPlanCard({ ids, from, rangeText, metaFor }) {
+    const listEl = document.getElementById(ids.list);
     if (!listEl) return;
 
     const source = allHistoryEntries ?? weightEntries;
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const monday = mondayOf(today);
-    const sunday = new Date(monday); sunday.setDate(sunday.getDate() + 6);
-    const last7From = new Date(today); last7From.setDate(last7From.getDate() - 6);
-    const daysLeft = 7 - ((today.getDay() + 6) % 7);
-
-    const rangeEl = document.getElementById('weeklyPlanRange');
-    if (rangeEl) rangeEl.textContent = `${dayLabel(monday)} – ${dayLabel(sunday)} · ${daysLeftText(daysLeft)}`;
+    const rangeEl = document.getElementById(ids.range);
+    if (rangeEl) rangeEl.textContent = rangeText;
 
     let planned = 0, minDone = 0, goalPlanned = 0, goalDone = 0;
     listEl.innerHTML = PROGRESS_ACTIVITIES.map(a => {
         const plan = getActivityPlan(a.field);
         const { byDate, first } = dailyTotals(source, a.field);
-        const sum = round1(rangeSum(byDate, monday, 7));
-        const last7 = round1(rangeSum(byDate, last7From, 7));
+        const sum = round1(rangeSum(byDate, from, 7));
         const status = planStatus(sum, plan);
         const icon = CALENDAR_ACTIVITIES.find(c => c.field === a.field);
         const iconHtml = icon ? `<i data-lucide="${icon.icon}" class="w-4 h-4 ${icon.color}"></i>` : '';
@@ -401,6 +397,7 @@ function renderWeeklyPlan() {
         const marker = plan.goal
             ? `<div class="plan-marker" style="left:${plan.min / plan.goal * 100}%" title="minimum"></div>`
             : '';
+        const meta = metaFor({ activity: a, byDate });
 
         return `<div class="plan-row" onclick="openActivityPlan('${a.field}')">
             <div class="plan-head">
@@ -410,12 +407,12 @@ function renderWeeklyPlan() {
             <div class="plan-bar"><div class="plan-fill" style="width:${fillPct}%;background:${color}"></div>${marker}</div>
             <div class="plan-foot">
                 <span style="color:${color}">${statusText}</span>
-                <span class="plan-meta">ost. 7 dni: ${calFmt(last7)} ${a.unit}${streak ? ` · <i data-lucide="flame" class="w-3 h-3 text-orange-400"></i>${streak} tyg.` : ''}</span>
+                <span class="plan-meta">${meta}${streak ? ` · <i data-lucide="flame" class="w-3 h-3 text-orange-400"></i>${streak} tyg.` : ''}</span>
             </div>
         </div>`;
     }).join('');
 
-    const summaryEl = document.getElementById('weeklyPlanSummary');
+    const summaryEl = document.getElementById(ids.summary);
     if (summaryEl) {
         const chip = (label, done, total, color) => total
             ? `<span class="plan-summary-chip" style="color:${done === total ? color : '#94a3b8'}">${label} ${done}/${total}</span>`
@@ -425,7 +422,38 @@ function renderWeeklyPlan() {
             : '<span class="plan-summary-chip">brak planu</span>';
     }
 }
+
+// Karta "Plan tygodnia": tydzień kalendarzowy (pn–nd).
+function renderWeeklyPlan() {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const monday = mondayOf(today);
+    const sunday = new Date(monday); sunday.setDate(sunday.getDate() + 6);
+    const last7From = new Date(today); last7From.setDate(last7From.getDate() - 6);
+    const daysLeft = 7 - ((today.getDay() + 6) % 7);
+
+    renderPlanCard({
+        ids: { list: 'weeklyPlanList', range: 'weeklyPlanRange', summary: 'weeklyPlanSummary' },
+        from: monday,
+        rangeText: `${dayLabel(monday)} – ${dayLabel(sunday)} · ${daysLeftText(daysLeft)}`,
+        metaFor: ({ activity, byDate }) => `ost. 7 dni: ${calFmt(round1(rangeSum(byDate, last7From, 7)))} ${activity.unit}`
+    });
+}
 window.renderWeeklyPlan = renderWeeklyPlan;
+
+// Karta "Plan — ostatnie 7 dni": te same progi, ale okno kroczące kończące się dziś.
+function renderRolling7Plan() {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const from = new Date(today); from.setDate(from.getDate() - 6);
+    const monday = mondayOf(today);
+
+    renderPlanCard({
+        ids: { list: 'rolling7PlanList', range: 'rolling7PlanRange', summary: 'rolling7PlanSummary' },
+        from,
+        rangeText: `${dayLabel(from)} – ${dayLabel(today)} · okno kroczące`,
+        metaFor: ({ activity, byDate }) => `tydzień kal.: ${calFmt(round1(rangeSum(byDate, monday, 7)))} ${activity.unit}`
+    });
+}
+window.renderRolling7Plan = renderRolling7Plan;
 
 // Plakietka statusu tygodnia w kalendarzu (kolumna po niedzieli).
 // `entryByDate` — mapa data → wpis dnia; `monday` — poniedziałek danego wiersza.

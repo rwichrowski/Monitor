@@ -301,6 +301,19 @@
                 <p class="text-[10px] opacity-40 mt-3">Pasek: znacznik = minimum, koniec = cel. Kliknij aktywność, żeby zmienić jej plan.</p>
             </div>
 
+            <!-- Plan: ostatnie 7 dni -->
+            <div class="card">
+                <div class="flex items-start justify-between gap-3 flex-wrap mb-4">
+                    <div>
+                        <h2 class="font-semibold text-lg">Plan — ostatnie 7 dni</h2>
+                        <p id="rolling7PlanRange" class="text-xs opacity-40">-</p>
+                    </div>
+                    <div id="rolling7PlanSummary" class="flex gap-2 flex-wrap"></div>
+                </div>
+                <div id="rolling7PlanList" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+                <p class="text-[10px] opacity-40 mt-3">Te same progi co w planie tygodnia, ale liczone z ostatnich 7 dni (do dziś włącznie). Kliknij aktywność, żeby zmienić jej plan.</p>
+            </div>
+
             <!-- Kalendarz miesięczny -->
             <div class="card">
                 <div class="flex items-baseline justify-between mb-4">
