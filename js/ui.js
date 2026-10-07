@@ -57,6 +57,7 @@ function updateUI() {
     renderActivityTable();
     renderWeeklyPlan();
     renderRolling7Plan();
+    renderRolling28Plan();
     renderActivityCalendar();
     renderActivityProgress();
     renderChart();

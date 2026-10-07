@@ -98,6 +98,7 @@ async function loadFullHistory() {
         renderActivityProgress();
         renderWeeklyPlan();
         renderRolling7Plan();
+        renderRolling28Plan();
         if (typeof lucide !== 'undefined') lucide.createIcons();
     } catch (e) {
         btns.forEach(b => { b.disabled = false; b.textContent = 'Załaduj pełną historię'; });
@@ -127,6 +128,10 @@ const PROGRESS_ACTIVITIES = [
 
 // Kolory statusu tygodnia: poniżej minimum / minimum / cel.
 const PLAN_STATUS_COLORS = { below: '#f87171', min: '#fbbf24', goal: '#4ade80' };
+
+// Długie okno planu (karta "Plan — ostatnie 4 tygodnie"): 28 dni = progi tygodniowe ×4.
+// 28 dni mieści się w 30-dniowym oknie startSync(), więc karta jest kompletna bez pełnej historii.
+const LONG_PLAN_WEEKS = 4;
 
 const PROGRESS_MONTHS_SHORT = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze',
     'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
@@ -171,6 +176,7 @@ window.saveActivityPlanInputs = () => {
 
     renderWeeklyPlan();
     renderRolling7Plan();
+    renderRolling28Plan();
     renderActivityCalendar();
     renderActivityProgress();
     if (typeof lucide !== 'undefined') lucide.createIcons();
@@ -353,10 +359,17 @@ function daysLeftText(n) {
     if (n === 1) return 'został dziś';
     return n <= 4 ? `zostały ${n} dni` : `zostało ${n} dni`;
 }
-// Karta planu: pasek realizacji dla wszystkich aktywności w zadanym oknie 7 dni.
-// `from` — pierwszy dzień okna; `ids` — identyfikatory elementów karty;
-// `metaFor(ctx)` — dodatkowy tekst po prawej w stopce wiersza.
-function renderPlanCard({ ids, from, rangeText, metaFor }) {
+// Plan tygodniowy przeskalowany na dłuższe okno (np. ×4 dla 28 dni).
+function scalePlan(plan, factor) {
+    return factor === 1 ? plan
+        : { min: round1(plan.min * factor), goal: round1(plan.goal * factor), hasPlan: plan.hasPlan };
+}
+
+// Karta planu: pasek realizacji dla wszystkich aktywności w zadanym oknie.
+// `from` — pierwszy dzień okna; `days` — jego długość (domyślnie 7);
+// `weeks` — ile tygodni planu mieści okno, czyli mnożnik progów (domyślnie 1);
+// `ids` — identyfikatory elementów karty; `metaFor(ctx)` — dodatkowy tekst po prawej w stopce wiersza.
+function renderPlanCard({ ids, from, days = 7, weeks = 1, rangeText, metaFor }) {
     const listEl = document.getElementById(ids.list);
     if (!listEl) return;
 
@@ -366,9 +379,11 @@ function renderPlanCard({ ids, from, rangeText, metaFor }) {
 
     let planned = 0, minDone = 0, goalPlanned = 0, goalDone = 0;
     listEl.innerHTML = PROGRESS_ACTIVITIES.map(a => {
-        const plan = getActivityPlan(a.field);
+        // weekPlan — progi tygodniowe (do serii tygodni), plan — te same progi na całe okno.
+        const weekPlan = getActivityPlan(a.field);
+        const plan = scalePlan(weekPlan, weeks);
         const { byDate, first } = dailyTotals(source, a.field);
-        const sum = round1(rangeSum(byDate, from, 7));
+        const sum = round1(rangeSum(byDate, from, days));
         const status = planStatus(sum, plan);
         const icon = CALENDAR_ACTIVITIES.find(c => c.field === a.field);
         const iconHtml = icon ? `<i data-lucide="${icon.icon}" class="w-4 h-4 ${icon.color}"></i>` : '';
@@ -393,11 +408,11 @@ function renderPlanCard({ ids, from, rangeText, metaFor }) {
         const statusText = status === 'goal' ? '★ cel osiągnięty'
             : status === 'min' ? (plan.goal ? `✓ minimum · do celu ${calFmt(round1(plan.goal - sum))} ${a.unit}` : '✓ minimum')
             : `brakuje ${calFmt(round1(plan.min - sum))} ${a.unit} do minimum`;
-        const streak = computeStreak(byDate, first, plan).current;
+        const streak = computeStreak(byDate, first, weekPlan).current;
         const marker = plan.goal
             ? `<div class="plan-marker" style="left:${plan.min / plan.goal * 100}%" title="minimum"></div>`
             : '';
-        const meta = metaFor({ activity: a, byDate });
+        const meta = metaFor({ activity: a, byDate, sum });
 
         return `<div class="plan-row" onclick="openActivityPlan('${a.field}')">
             <div class="plan-head">
@@ -454,6 +469,23 @@ function renderRolling7Plan() {
     });
 }
 window.renderRolling7Plan = renderRolling7Plan;
+
+// Karta "Plan — ostatnie 4 tygodnie": okno kroczące 28 dni, progi ×4 względem planu tygodnia.
+function renderRolling28Plan() {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const days = LONG_PLAN_WEEKS * 7;
+    const from = new Date(today); from.setDate(from.getDate() - (days - 1));
+
+    renderPlanCard({
+        ids: { list: 'rolling28PlanList', range: 'rolling28PlanRange', summary: 'rolling28PlanSummary' },
+        from,
+        days,
+        weeks: LONG_PLAN_WEEKS,
+        rangeText: `${dayLabel(from)} – ${dayLabel(today)} · okno kroczące ${days} dni`,
+        metaFor: ({ activity, sum }) => `śr./tydz.: ${calFmt(round1(sum / LONG_PLAN_WEEKS))} ${activity.unit}`
+    });
+}
+window.renderRolling28Plan = renderRolling28Plan;
 
 // Plakietka statusu tygodnia w kalendarzu (kolumna po niedzieli).
 // `entryByDate` — mapa data → wpis dnia; `monday` — poniedziałek danego wiersza.
