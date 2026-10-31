@@ -248,8 +248,9 @@
                 </div>
 
                 <div>
-                    <p class="section-label"><i data-lucide="heart-pulse" class="w-4 h-4 text-blue-400"></i> Cardio</p>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <p class="section-label"><i data-lucide="heart-pulse" class="w-4 h-4 text-blue-400"></i> Cardio · siła</p>
+                    <!-- Siatka 2 kolumny × 3 wiersze, w tej samej kolejności co karty planu -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div class="activity-tile">
                             <label><i data-lucide="footprints" class="w-4 h-4 text-blue-400"></i> Trucht (km)</label>
                             <input type="number" id="truchtValue" step="0.5" min="0" placeholder="0" oninput="recalcBurned()">
@@ -262,12 +263,6 @@
                             <label><i data-lucide="timer" class="w-4 h-4 text-purple-400"></i> Siłownia (min)</label>
                             <input type="number" id="silowniaValue" step="15" min="0" placeholder="0" oninput="recalcBurned()">
                         </div>
-                    </div>
-                </div>
-
-                <div>
-                    <p class="section-label"><i data-lucide="dumbbell" class="w-4 h-4 text-rose-400"></i> Siła · powtórzenia</p>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div class="activity-tile">
                             <label><i data-lucide="chevrons-up" class="w-4 h-4 text-amber-400"></i> Podciągnięcia (szt.)</label>
                             <input type="number" id="pullupsValue" step="5" min="0" placeholder="0">
@@ -288,19 +283,6 @@
                 </button>
             </div>
 
-            <!-- Plan: ostatnie 7 dni -->
-            <div class="card">
-                <div class="flex items-start justify-between gap-3 flex-wrap mb-4">
-                    <div>
-                        <h2 class="font-semibold text-lg">Plan — ostatnie 7 dni</h2>
-                        <p id="rolling7PlanRange" class="text-xs opacity-40">-</p>
-                    </div>
-                    <div id="rolling7PlanSummary" class="flex gap-2 flex-wrap"></div>
-                </div>
-                <div id="rolling7PlanList" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
-                <p class="text-[10px] opacity-40 mt-3">Te same progi co w planie tygodnia, ale liczone z ostatnich 7 dni (do dziś włącznie). Kliknij aktywność, żeby zmienić jej plan.</p>
-            </div>
-
             <!-- Plan: ostatnie 4 tygodnie -->
             <div class="card">
                 <div class="flex items-start justify-between gap-3 flex-wrap mb-4">
@@ -312,6 +294,19 @@
                 </div>
                 <div id="rolling28PlanList" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
                 <p class="text-[10px] opacity-40 mt-3">Minimum i cel z planu tygodnia ×4, liczone z ostatnich 28 dni (do dziś włącznie). Kliknij aktywność, żeby zmienić jej plan.</p>
+            </div>
+
+            <!-- Plan: ostatnie 7 dni -->
+            <div class="card">
+                <div class="flex items-start justify-between gap-3 flex-wrap mb-4">
+                    <div>
+                        <h2 class="font-semibold text-lg">Plan — ostatnie 7 dni</h2>
+                        <p id="rolling7PlanRange" class="text-xs opacity-40">-</p>
+                    </div>
+                    <div id="rolling7PlanSummary" class="flex gap-2 flex-wrap"></div>
+                </div>
+                <div id="rolling7PlanList" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+                <p class="text-[10px] opacity-40 mt-3">Te same progi co w planie tygodnia, ale liczone z ostatnich 7 dni (do dziś włącznie). Kliknij aktywność, żeby zmienić jej plan.</p>
             </div>
 
             <!-- Plan tygodnia -->
@@ -449,6 +444,7 @@
                         <thead class="text-xs uppercase opacity-50 sticky top-0 bg-slate-900">
                             <tr class="border-b border-slate-700/50">
                                 <th class="py-2 px-4 text-left">Miesiąc</th>
+                                <th class="py-2 px-4 text-left">Śr. waga</th>
                                 <th class="py-2 px-4 text-left">Trucht</th>
                                 <th class="py-2 px-4 text-left">Rower</th>
                                 <th class="py-2 px-4 text-left">Siłownia</th>
@@ -456,7 +452,7 @@
                             </tr>
                         </thead>
                         <tbody id="monthlyBody">
-                            <tr><td colspan="5" class="py-8 text-center opacity-40 text-sm">Otwórz zakładkę, aby załadować dane</td></tr>
+                            <tr><td colspan="6" class="py-8 text-center opacity-40 text-sm">Otwórz zakładkę, aby załadować dane</td></tr>
                         </tbody>
                     </table>
                 </div>

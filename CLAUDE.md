@@ -100,11 +100,11 @@ Skopiuj `config.example.js` do `config.js` i uzupełnij wartości z Firebase Con
 - **`renderPlanCard({ ids, from, days, weeks, rangeText, metaFor })`** — wspólny silnik kart planu. Renderuje dla każdej aktywności wiersz z paskiem realizacji okna **`days` dni zaczynającego się `from`** (domyślnie 7; koniec paska = cel, pionowy znacznik = minimum), tekstem statusu („brakuje X do minimum", „✓ minimum · do celu X", „★ cel osiągnięty"), metadanymi z `metaFor({ activity, byDate, sum })` i serią tygodni, a w nagłówku liczniki „minimum X/Y", „cel X/Y". Klik w wiersz (`openActivityPlan(field)`) wybiera aktywność i przewija do karty „Postęp i cele", gdzie edytuje się plan. Progi pochodzą z jednego planu tygodniowego (`getActivityPlan`) dla wszystkich kart — różni je początek i długość okna.
   - `weeks` (domyślnie 1) to mnożnik progów: `scalePlan()` przelicza minimum i cel na całe okno, żeby okno dłuższe niż tydzień porównywać z odpowiednio wyższym progiem. **Seria tygodni liczy się zawsze planem tygodniowym**, nie przeskalowanym — `computeStreak` dostaje `weekPlan`.
 
-- **`renderWeeklyPlan()`** — karta „Plan tygodnia" (zakładka „Aktywność", pod „Planem — ostatnie 4 tygodnie", nad kalendarzem): okno od poniedziałku bieżącego tygodnia. W nagłówku zakres pn–nd i liczba pozostałych dni; w stopce wiersza suma z ostatnich 7 dni (informacyjnie).
+- **`renderWeeklyPlan()`** — karta „Plan tygodnia" (zakładka „Aktywność", pod „Planem — ostatnie 7 dni", nad kalendarzem): okno od poniedziałku bieżącego tygodnia. W nagłówku zakres pn–nd i liczba pozostałych dni; w stopce wiersza suma z ostatnich 7 dni (informacyjnie).
 
-- **`renderRolling7Plan()`** — karta „Plan — ostatnie 7 dni" (zakładka „Aktywność", pierwsza z trzech kart planu): to samo, ale okno **kroczące**, kończące się dziś (`from = dziś − 6 dni`). W stopce wiersza suma bieżącego tygodnia kalendarzowego (informacyjnie). Kalendarzowa plakietka tygodnia (`weekPlanBadge`) i Score nie zmieniają się — liczą dalej po tygodniach kalendarzowych.
+- **`renderRolling7Plan()`** — karta „Plan — ostatnie 7 dni" (zakładka „Aktywność", między „Planem — ostatnie 4 tygodnie" a „Planem tygodnia"): to samo, ale okno **kroczące**, kończące się dziś (`from = dziś − 6 dni`). W stopce wiersza suma bieżącego tygodnia kalendarzowego (informacyjnie). Kalendarzowa plakietka tygodnia (`weekPlanBadge`) i Score nie zmieniają się — liczą dalej po tygodniach kalendarzowych.
 
-- **`renderRolling28Plan()`** — karta „Plan — ostatnie 4 tygodnie" (zakładka „Aktywność", między „Planem — ostatnie 7 dni" a „Planem tygodnia"): okno **kroczące `LONG_PLAN_WEEKS * 7` = 28 dni** kończące się dziś, progi ×4 (`weeks: LONG_PLAN_WEEKS`). W stopce wiersza średnia tygodniowa z okna (`suma / 4`) — do porównania wprost z progiem tygodniowym. 28 dni mieści się w 30-dniowym oknie `startSync()`, więc karta jest kompletna bez `loadFullHistory()`.
+- **`renderRolling28Plan()`** — karta „Plan — ostatnie 4 tygodnie" (zakładka „Aktywność", pierwsza z trzech kart planu): okno **kroczące `LONG_PLAN_WEEKS * 7` = 28 dni** kończące się dziś, progi ×4 (`weeks: LONG_PLAN_WEEKS`). W stopce wiersza średnia tygodniowa z okna (`suma / 4`) — do porównania wprost z progiem tygodniowym. 28 dni mieści się w 30-dniowym oknie `startSync()`, więc karta jest kompletna bez `loadFullHistory()`.
 
   Wszystkie trzy karty wołane są razem z `updateUI()`, po `loadFullHistory()` i po `saveActivityPlanInputs()`.
 
@@ -139,20 +139,20 @@ Skopiuj `config.example.js` do `config.js` i uzupełnij wartości z Firebase Con
 
 ### Archiwum miesięczne
 
-Zakładka "Archiwum" pokazuje aktywność fizyczną zagregowaną per miesiąc (trucht km, rower km, siłownia min, liczba dni). Dane są pre-agregowane w Firestore w kolekcji `monthly_summaries`, żeby uniknąć pobierania całej historii przy każdym otwarciu.
+Zakładka "Archiwum" pokazuje średnią wagę i aktywność fizyczną zagregowaną per miesiąc (`avg_weight`, trucht km, rower km, siłownia min, liczba dni). Dane są pre-agregowane w Firestore w kolekcji `monthly_summaries`, żeby uniknąć pobierania całej historii przy każdym otwarciu.
 
-- **`loadMonthlyTab()`** — pobiera wszystkie dokumenty z `monthly_summaries` i renderuje tabelę. Bieżący miesiąc jest zawsze wyliczany na żywo z `weightEntries` (bez odczytu z Firestore) i oznaczony tagiem "bieżący".
+- **`loadMonthlyTab()`** — pobiera wszystkie dokumenty z `monthly_summaries` i renderuje tabelę. Jeśli w istniejących dokumentach brakuje pola `avg_weight`, automatycznie wykonuje jednorazowy backfill z kolekcji `weights` (`backfillAllPastMonths()`). Bieżący miesiąc jest zawsze wyliczany na żywo z `allHistoryEntries ?? weightEntries` (bez odczytu z Firestore) i oznaczony tagiem "bieżący".
 
-- **`renderMonthlyTable(summaries)`** — renderuje tabelę miesięczną z danych przekazanych jako obiekt `{ 'YYYY-MM': { trucht_km, rower_km, silownia_min, days_count } }`.
+- **`renderMonthlyTable(summaries)`** — renderuje tabelę miesięczną z danych przekazanych jako obiekt `{ 'YYYY-MM': { avg_weight, trucht_km, rower_km, silownia_min, days_count } }`.
 
 - **`recomputeAllMonths()`** — logika lazy agregacji:
-  - Jeśli `monthly_summaries` zawiera jakiekolwiek dokumenty: pobiera i zapisuje tylko **poprzedni miesiąc** (aktualny jest zawsze live).
-  - Jeśli `monthly_summaries` jest pusta (pierwsze uruchomienie): pobiera całą historię jednym zapytaniem i agreguje wszystkie przeszłe miesiące naraz.
+  - Jeśli `monthly_summaries` zawiera kompletne dokumenty (z wyliczonym `avg_weight`): pobiera i zapisuje tylko **poprzedni miesiąc** (wliczając średnią wagę, km, minuty i liczbę dni; aktualny miesiąc jest zawsze live).
+  - Jeśli `monthly_summaries` jest pusta lub brakuje w niej `avg_weight`: pobiera całą historię jednym zapytaniem i agreguje wszystkie przeszłe miesiące naraz.
 
-- **`computeMonthFromEntries(month)`** — wylicza agregat dla podanego miesiąca z danych w pamięci (`weightEntries`). Używane tylko dla bieżącego miesiąca.
+- **`summarizeMonthEntries(month, entries)`** / **`computeMonthFromEntries(month)`** — wylicza agregat dla podanego miesiąca (średnią wagę z dni z pomiarem > 0, sumy aktywności i liczbę dni).
 
 - **Ścieżka danych**: `artifacts/weight-tracker-cloud/users/{uid}/monthly_summaries/{YYYY-MM}`
-  - Dokument zawiera: `month`, `trucht_km`, `rower_km`, `silownia_min`, `days_count`, `computed_at`.
+  - Dokument zawiera: `month`, `avg_weight`, `trucht_km`, `rower_km`, `silownia_min`, `days_count`, `computed_at`.
   - Klucz dokumentu to `YYYY-MM`, co umożliwia upsert przez `.set()`.
 
 ## Kluczowe zachowania — pułapki
