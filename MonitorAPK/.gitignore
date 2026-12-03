@@ -1,0 +1,24 @@
+# Gradle
+.gradle/
+build/
+app/build/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+
+# Local config (contains SDK path)
+local.properties
+
+# Keystore
+*.jks
+*.keystore
+
+# Firebase — contains API keys, never commit
+google-services.json
+
+# Claude Code
+.claude/
+
+# Local notes
+TODO.md
