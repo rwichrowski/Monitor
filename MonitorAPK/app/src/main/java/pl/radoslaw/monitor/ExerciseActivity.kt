@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -14,6 +15,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
+import com.google.android.material.chip.ChipGroup
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -484,37 +486,62 @@ class ExerciseActivity : SwipeNavActivity() {
                 block.addView(this)
             }
 
-            // Sześć aktywności nie mieści się w jednym wierszu — chipy łamiemy po trzy.
-            var chips: LinearLayout? = null
-            var inRow = 0
+            // Chipy z ikoną i wartością zawijają się dynamicznie w ChipGroup — żaden nie zostanie ściśnięty.
+            val chips = ChipGroup(this).apply {
+                isSingleLine = false
+                chipSpacingHorizontal = dp(8)
+                chipSpacingVertical = dp(6)
+                setPadding(0, dp(8), 0, 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+
             exercises.forEach { ex ->
                 val v = map[ex.key] ?: 0.0
                 if (v <= 0.0) return@forEach
 
-                if (chips == null || inRow == CHIPS_PER_ROW) {
-                    chips = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        setPadding(0, dp(8), 0, 0)
-                        block.addView(this)
-                    }
-                    inRow = 0
+                val valueText = "${format(v, ex.decimals)} ${ex.unit}"
+                val iconColorRes = if (ex.colorRes == R.color.ochre) R.color.ochre_deep else ex.colorRes
+
+                val pill = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = ContextCompat.getDrawable(this@ExerciseActivity, R.drawable.pill_ochre)
+                    setPadding(dp(9), dp(4), dp(10), dp(5))
+                    contentDescription = "${ex.label} $valueText"
+                    tooltipText = "${ex.label}: $valueText"
+                    layoutParams = ChipGroup.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
                 }
-                inRow++
+
+                ImageView(this).apply {
+                    setImageResource(ex.iconRes)
+                    imageTintList = ColorStateList.valueOf(
+                        ContextCompat.getColor(this@ExerciseActivity, iconColorRes)
+                    )
+                    layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply {
+                        marginEnd = dp(5)
+                    }
+                    pill.addView(this)
+                }
 
                 TextView(this).apply {
-                    text = "${ex.label} ${format(v, ex.decimals)} ${ex.unit}"
+                    text = valueText
                     typeface = monoMed
                     setTextColor(ochreDeep)
                     textSize = 11f
-                    background = ContextCompat.getDrawable(this@ExerciseActivity, R.drawable.pill_ochre)
-                    setPadding(dp(10), dp(4), dp(10), dp(5))
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { marginEnd = dp(8) }
-                    chips?.addView(this)
+                    maxLines = 1
+                    setSingleLine(true)
+                    pill.addView(this)
                 }
+
+                chips.addView(pill)
             }
+            block.addView(chips)
             container.addView(block)
         }
     }
@@ -535,6 +562,5 @@ class ExerciseActivity : SwipeNavActivity() {
         const val MET_ROWER = 7.5
         const val MET_SILOWNIA = 4.0
         const val FALLBACK_WEIGHT_KG = 117.0
-        const val CHIPS_PER_ROW = 3
     }
 }
