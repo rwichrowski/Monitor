@@ -75,53 +75,77 @@ function renderDashboard() {
 
     const latest = weightEntries[weightEntries.length - 1];
 
-    // Tile 1: Aktualna waga — średnia krocząca 3-dniowa (ta sama wartość, którą
-    // pokazuje popup wykresu 3-dniowego dla dziś), porównana do takiej samej
-    // średniej sprzed miesiąca (a nie do dnia wczorajszego).
-    const WEIGHT_AVG_WINDOW = 3;
+    // Tile 1: Aktualna waga — średnia krocząca 3-dniowa i 7-dniowa (te same
+    // wartości, które pokazują wykresy 3- i 7-dniowy dla dziś); pod spodem
+    // odpowiadająca średnia z dnia poprzedniego (okno cofnięte o 1 dzień).
     const weightSource = allHistoryEntries ?? weightEntries;
     const byWeightDate = {};
     weightSource.forEach(e => { if (e.weight) byWeightDate[e.date] = e.weight; });
 
     const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    // Średnia z dostępnych pomiarów w oknie [anchor−(WEIGHT_AVG_WINDOW−1) … anchor],
-    // jak w wykresie. Gdy okno jest puste (np. dane sprzed miesiąca wypadają poza
-    // 30-dniową synchronizacją), bierze najbliższy pomiar w promieniu ±5 dni.
-    const avgWeightAt = (anchor) => {
+    const fmtDM = iso => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
+
+    // Średnia z dostępnych pomiarów w oknie [anchor−(daysCount−1) … anchor], jak w wykresach.
+    const avgWeightWindow = (anchor, daysCount) => {
         let sum = 0, n = 0;
-        for (let k = 0; k < WEIGHT_AVG_WINDOW; k++) {
-            const d = new Date(anchor); d.setDate(d.getDate() - k);
-            const w = byWeightDate[isoOf(d)];
+        let firstDate = null, lastDate = null;
+        for (let k = daysCount - 1; k >= 0; k--) {
+            const d = new Date(anchor);
+            d.setDate(d.getDate() - k);
+            const iso = isoOf(d);
+            if (!firstDate) firstDate = iso;
+            lastDate = iso;
+            const w = byWeightDate[iso];
             if (w) { sum += w; n++; }
         }
-        if (n) return sum / n;
-        for (let k = 1; k <= 5; k++) {
-            for (const s of [-k, k]) {
-                const d = new Date(anchor); d.setDate(d.getDate() + s);
-                const w = byWeightDate[isoOf(d)];
-                if (w) return w;
-            }
-        }
-        return null;
+        return n ? { avg: sum / n, count: n, daysCount, firstDate, lastDate } : null;
     };
 
     const now = new Date(); now.setHours(0, 0, 0, 0);
-    const monthAgo = new Date(now); monthAgo.setMonth(monthAgo.getMonth() - 1);
-    const currentAvg = avgWeightAt(now);
-    const monthAgoAvg = avgWeightAt(monthAgo);
+    const yesterday = new Date(now); yesterday.setDate(yesterday.getDate() - 1);
 
-    document.getElementById('dash-weight').textContent = (currentAvg ?? latest.weight).toFixed(1);
-    const deltaEl = document.getElementById('dash-weight-delta');
-    if (currentAvg !== null && monthAgoAvg !== null) {
-        const delta = currentAvg - monthAgoAvg;
-        const sign = delta > 0 ? '+' : '';
-        const color = delta < 0 ? 'text-green-400' : delta > 0 ? 'text-red-400' : 'text-slate-400';
-        deltaEl.textContent = `${sign}${delta.toFixed(1)} kg vs mies. temu (${monthAgoAvg.toFixed(1)} kg)`;
-        deltaEl.className = `text-xs mt-2 ${color}`;
-    } else {
-        deltaEl.textContent = 'brak danych sprzed miesiąca';
-        deltaEl.className = 'text-xs mt-2 opacity-40';
-    }
+    const renderWeightSlot = (daysCount, valId, subId, wrapId) => {
+        const valEl = document.getElementById(valId);
+        const subEl = document.getElementById(subId);
+        const wrapEl = document.getElementById(wrapId);
+        if (!valEl || !subEl) return;
+
+        const current = avgWeightWindow(now, daysCount);
+        const prev = avgWeightWindow(yesterday, daysCount);
+
+        if (current) {
+            valEl.textContent = current.avg.toFixed(1);
+            valEl.className = 'text-2xl font-bold text-blue-400';
+            if (prev) {
+                const diff = Number(current.avg.toFixed(1)) - Number(prev.avg.toFixed(1));
+                const sign = diff > 0 ? '+' : '';
+                const color = diff < 0 ? 'text-green-400' : diff > 0 ? 'text-red-400' : 'text-slate-400';
+                subEl.textContent = `wczoraj: ${prev.avg.toFixed(1)} kg`;
+                subEl.className = `text-[11px] mt-1 ${color}`;
+                if (wrapEl) {
+                    wrapEl.title = `Średnia z ${current.count}/${daysCount} dni (${current.firstDate} – ${current.lastDate}): ${current.avg.toFixed(1)} kg · dzień wcześniej (${prev.firstDate} – ${prev.lastDate}): ${prev.avg.toFixed(1)} kg (${sign}${diff.toFixed(1)} kg)`;
+                }
+            } else {
+                const range = `${fmtDM(current.firstDate)}–${fmtDM(current.lastDate)}`;
+                subEl.textContent = current.count < daysCount
+                    ? `${range} (${current.count}/${daysCount})`
+                    : range;
+                subEl.className = 'text-[11px] mt-1 opacity-60';
+                if (wrapEl) {
+                    wrapEl.title = `Średnia z ${current.count}/${daysCount} dni (${current.firstDate} – ${current.lastDate}): ${current.avg.toFixed(1)} kg`;
+                }
+            }
+        } else {
+            valEl.textContent = 'brak';
+            valEl.className = 'text-2xl font-bold text-slate-400';
+            subEl.textContent = 'brak danych';
+            subEl.className = 'text-[11px] mt-1 opacity-40';
+            if (wrapEl) wrapEl.title = `Brak pomiarów wagi w ostatnich ${daysCount} dniach`;
+        }
+    };
+
+    renderWeightSlot(3, 'dash-weight-3', 'dash-weight-3-sub', 'dash-weight-3-wrap');
+    renderWeightSlot(7, 'dash-weight-7', 'dash-weight-7-sub', 'dash-weight-7-wrap');
 
     // Tile 2: Trend tygodniowy
     const sevenDaysAgo = new Date();
@@ -153,42 +177,87 @@ function renderDashboard() {
         trendSubEl.textContent = 'zbyt mało danych';
     }
 
-    // Tile 3: Bilans kcal
-    const tdee = parseInt(document.getElementById('tdeeValue').value) || 2000;
-    const today = new Date().toISOString().split('T')[0];
-    const todayEntry = weightEntries.find(e => e.date === today);
+    // Tile 3: Średnie spożycie kcal — ostatnie 3 dni i ostatnie 7 dni.
+    // Jeśli dzisiejsze kalorie nie są jeszcze wpisane, okno kończy się na wczoraj
+    // (tak jak na wykresach średniej kroczącej), żeby bieżący dzień nie ucinał okna.
+    const byEntryDate = {};
+    weightSource.forEach(e => { byEntryDate[e.date] = e; });
 
-    const kcalEl = document.getElementById('dash-kcal');
-    const kcalBarEl = document.getElementById('dash-kcal-bar');
-    const kcalSubEl = document.getElementById('dash-kcal-sub');
-
-    let kcalBalance = null;
-    let kcalLabel = '';
-
-    if (todayEntry && todayEntry.calories) {
-        const net = todayEntry.calories - (todayEntry.burnedCalories || 0);
-        kcalBalance = net - tdee;
-        kcalLabel = `dziś: ${net} kcal netto`;
-    } else {
-        const last7 = weightEntries.filter(e => e.date >= sevenDaysAgoStr && e.calories);
-        if (last7.length) {
-            const avgNet = last7.reduce((s, e) => s + e.calories - (e.burnedCalories || 0), 0) / last7.length;
-            kcalBalance = Math.round(avgNet - tdee);
-            kcalLabel = `śr. 7 dni: ${Math.round(avgNet)} kcal netto`;
-        }
+    const todayIso = isoOf(now);
+    const kcalAnchor = new Date(now);
+    if (!(byEntryDate[todayIso] && byEntryDate[todayIso].calories)) {
+        kcalAnchor.setDate(kcalAnchor.getDate() - 1);
     }
 
-    if (kcalBalance !== null) {
-        const sign = kcalBalance > 0 ? '+' : '';
-        const isDeficit = kcalBalance < 0;
-        kcalEl.textContent = `${sign}${kcalBalance}`;
-        kcalEl.className = `text-3xl font-bold ${isDeficit ? 'text-green-400' : 'text-orange-400'}`;
-        kcalBarEl.className = `absolute top-0 left-0 right-0 h-0.5 ${isDeficit ? 'bg-green-500' : 'bg-orange-500'}`;
-        kcalSubEl.textContent = kcalLabel;
-    } else {
-        kcalEl.textContent = 'brak';
-        kcalEl.className = 'text-3xl font-bold text-slate-400';
-        kcalSubEl.textContent = 'brak danych kalorycznych';
+    const avgIntakeWindow = (daysCount) => {
+        let sumCal = 0, n = 0;
+        let firstDate = null, lastDate = null;
+        for (let k = daysCount - 1; k >= 0; k--) {
+            const d = new Date(kcalAnchor);
+            d.setDate(d.getDate() - k);
+            const iso = isoOf(d);
+            if (!firstDate) firstDate = iso;
+            lastDate = iso;
+            const e = byEntryDate[iso];
+            if (e && e.calories) {
+                sumCal += e.calories;
+                n++;
+            }
+        }
+        if (!n) return null;
+        return {
+            avgCal: Math.round(sumCal / n),
+            count: n,
+            daysCount,
+            firstDate,
+            lastDate,
+        };
+    };
+
+    const INTAKE_TARGET = 2500;
+
+    const renderKcalSlot = (stat, valId, subId, wrapId, daysCount) => {
+        const valEl = document.getElementById(valId);
+        const subEl = document.getElementById(subId);
+        const wrapEl = document.getElementById(wrapId);
+        if (!valEl || !subEl) return;
+        if (stat) {
+            const isBelow = stat.avgCal < INTAKE_TARGET;
+            valEl.textContent = `${stat.avgCal}`;
+            valEl.className = `text-2xl font-bold ${isBelow ? 'text-green-400' : 'text-orange-400'}`;
+            const range = `${fmtDM(stat.firstDate)}–${fmtDM(stat.lastDate)}`;
+            subEl.textContent = stat.count < stat.daysCount
+                ? `${range} (${stat.count}/${stat.daysCount})`
+                : range;
+            if (wrapEl) {
+                wrapEl.title = `Średnie spożycie z ${stat.count}/${stat.daysCount} dni (${stat.firstDate} – ${stat.lastDate}): ${stat.avgCal} kcal/dzień`;
+            }
+        } else {
+            valEl.textContent = 'brak';
+            valEl.className = 'text-2xl font-bold text-slate-400';
+            subEl.textContent = 'brak danych';
+            if (wrapEl) wrapEl.title = `Brak wpisów z kaloriami w ostatnich ${daysCount} dniach`;
+        }
+    };
+
+    const avg3 = avgIntakeWindow(3);
+    const avg7 = avgIntakeWindow(7);
+    renderKcalSlot(avg3, 'dash-kcal-3', 'dash-kcal-3-sub', 'dash-kcal-3-wrap', 3);
+    renderKcalSlot(avg7, 'dash-kcal-7', 'dash-kcal-7-sub', 'dash-kcal-7-wrap', 7);
+
+    const kcalBarEl = document.getElementById('dash-kcal-bar');
+    if (kcalBarEl) {
+        let barColor = 'bg-slate-600';
+        if (avg3 && avg7) {
+            const g3 = avg3.avgCal < INTAKE_TARGET;
+            const g7 = avg7.avgCal < INTAKE_TARGET;
+            if (g3 && g7) barColor = 'bg-green-500';
+            else if (!g3 && !g7) barColor = 'bg-orange-500';
+            else barColor = g3 ? 'bg-gradient-to-r from-green-500 to-orange-500' : 'bg-gradient-to-r from-orange-500 to-green-500';
+        } else if (avg3 || avg7) {
+            barColor = (avg3 ?? avg7).avgCal < INTAKE_TARGET ? 'bg-green-500' : 'bg-orange-500';
+        }
+        kcalBarEl.className = `absolute top-0 left-0 right-0 h-0.5 ${barColor}`;
     }
 
     el.classList.remove('opacity-0');

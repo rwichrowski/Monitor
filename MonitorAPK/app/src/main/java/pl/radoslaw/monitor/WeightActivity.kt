@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.TooltipCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.widget.doOnTextChanged
@@ -26,6 +27,8 @@ import com.google.firebase.firestore.Source
 import pl.radoslaw.monitor.databinding.ActivityWeightBinding
 import java.time.LocalDate
 import java.util.Calendar
+import java.util.Locale
+import kotlin.math.roundToInt
 
 class WeightActivity : SwipeNavActivity() {
 
@@ -162,6 +165,9 @@ class WeightActivity : SwipeNavActivity() {
 
         /** Ile brakujących dni wymieniamy z nazwy w ostrzeżeniu pod wykresem. */
         private const val WARNING_DAYS_SHOWN = 7
+
+        /** Próg kolorowania średniego spożycia kalorii (tak jak `INTAKE_TARGET` w webie). */
+        private const val INTAKE_TARGET_KCAL = 2500
     }
 
     // ---------- Form ----------
@@ -306,8 +312,215 @@ class WeightActivity : SwipeNavActivity() {
 
         // Lista pokazuje deklarowane 30 dni; nadmiarowe dni z zapytania służą wykresowi.
         val historyCutoff = LocalDate.now().minusDays(HISTORY_DAYS.toLong()).toString()
+        renderSummary()
         renderList(cachedEntries.filter { it.weight != null && it.date >= historyCutoff })
         renderTrend()
+    }
+
+    // ---------- Podsumowanie (3 i 7 dni) ----------
+
+    private data class WeightWindowStat(
+        val avg: Double,
+        val count: Int,
+        val daysCount: Int,
+        val firstDate: String,
+        val lastDate: String
+    )
+
+    private data class IntakeWindowStat(
+        val avgCal: Int,
+        val count: Int,
+        val daysCount: Int,
+        val firstDate: String,
+        val lastDate: String
+    )
+
+    /**
+     * Androidowy odpowiednik kafelków dashboardu z wersji webowej (`renderDashboard`
+     * w `WEB/js/ui.js`): średnia krocząca wagi (3 i 7 dni, z odniesieniem do dnia
+     * poprzedniego) oraz średnie spożycie kalorii (3 i 7 dni; gdy dziś jeszcze brak
+     * wpisu kalorii, okno kończy się na wczoraj).
+     */
+    private fun renderSummary() {
+        val byDate = cachedEntries.associateBy { it.date }
+        val today = LocalDate.now()
+        val yesterday = today.minusDays(1)
+
+        val ink = ContextCompat.getColor(this, R.color.ink)
+        val inkSoft = ContextCompat.getColor(this, R.color.ink_soft)
+        val verdigris = ContextCompat.getColor(this, R.color.verdigris)
+        val terracotta = ContextCompat.getColor(this, R.color.terracotta)
+        val ochreDeep = ContextCompat.getColor(this, R.color.ochre_deep)
+
+        fun avgWeightWindow(anchor: LocalDate, daysCount: Int): WeightWindowStat? {
+            var sum = 0.0
+            var n = 0
+            val firstDate = anchor.minusDays((daysCount - 1).toLong()).toString()
+            val lastDate = anchor.toString()
+            for (k in (daysCount - 1) downTo 0) {
+                val iso = anchor.minusDays(k.toLong()).toString()
+                val w = byDate[iso]?.weight ?: continue
+                if (w > 0.0) {
+                    sum += w
+                    n++
+                }
+            }
+            return if (n > 0) WeightWindowStat(sum / n, n, daysCount, firstDate, lastDate) else null
+        }
+
+        fun bindWeightSlot(
+            daysCount: Int,
+            valView: TextView,
+            unitView: TextView,
+            subView: TextView,
+            wrapView: View
+        ) {
+            val current = avgWeightWindow(today, daysCount)
+            val prev = avgWeightWindow(yesterday, daysCount)
+            if (current != null) {
+                val currentText = "%.1f".format(current.avg)
+                valView.text = currentText
+                valView.setTextColor(ink)
+                unitView.visibility = View.VISIBLE
+                if (prev != null) {
+                    val prevText = "%.1f".format(prev.avg)
+                    val currentTenths = ("%.1f".format(Locale.US, current.avg).toDouble() * 10).roundToInt()
+                    val prevTenths = ("%.1f".format(Locale.US, prev.avg).toDouble() * 10).roundToInt()
+                    val diffTenths = currentTenths - prevTenths
+                    val diffText = (if (diffTenths > 0) "+" else "") + "%.1f".format(diffTenths / 10.0)
+                    val subColor = when {
+                        diffTenths < 0 -> verdigris
+                        diffTenths > 0 -> terracotta
+                        else -> inkSoft
+                    }
+                    subView.text = getString(R.string.summary_yesterday, prevText)
+                    subView.setTextColor(subColor)
+                    TooltipCompat.setTooltipText(
+                        wrapView,
+                        getString(
+                            R.string.summary_weight_tooltip_prev,
+                            current.count, daysCount, current.firstDate, current.lastDate, currentText,
+                            prev.firstDate, prev.lastDate, prevText, diffText
+                        )
+                    )
+                } else {
+                    val range = "${dayLabel(current.firstDate)}–${dayLabel(current.lastDate)}"
+                    subView.text = if (current.count < daysCount) {
+                        getString(R.string.summary_range_partial, range, current.count, daysCount)
+                    } else {
+                        range
+                    }
+                    subView.setTextColor(inkSoft)
+                    TooltipCompat.setTooltipText(
+                        wrapView,
+                        getString(
+                            R.string.summary_weight_tooltip,
+                            current.count, daysCount, current.firstDate, current.lastDate, currentText
+                        )
+                    )
+                }
+            } else {
+                valView.text = getString(R.string.summary_missing)
+                valView.setTextColor(inkSoft)
+                unitView.visibility = View.GONE
+                subView.text = getString(R.string.summary_no_data)
+                subView.setTextColor(inkSoft)
+                TooltipCompat.setTooltipText(
+                    wrapView,
+                    getString(R.string.summary_weight_tooltip_empty, daysCount)
+                )
+            }
+        }
+
+        bindWeightSlot(
+            3,
+            binding.summaryWeight3,
+            binding.summaryWeight3Unit,
+            binding.summaryWeight3Sub,
+            binding.summaryWeight3Wrap
+        )
+        bindWeightSlot(
+            7,
+            binding.summaryWeight7,
+            binding.summaryWeight7Unit,
+            binding.summaryWeight7Sub,
+            binding.summaryWeight7Wrap
+        )
+
+        val todayCal = byDate[today.toString()]?.calories
+        val kcalAnchor = if (todayCal != null && todayCal > 0L) today else yesterday
+
+        fun avgIntakeWindow(daysCount: Int): IntakeWindowStat? {
+            var sumCal = 0L
+            var n = 0
+            val firstDate = kcalAnchor.minusDays((daysCount - 1).toLong()).toString()
+            val lastDate = kcalAnchor.toString()
+            for (k in (daysCount - 1) downTo 0) {
+                val iso = kcalAnchor.minusDays(k.toLong()).toString()
+                val cal = byDate[iso]?.calories ?: continue
+                if (cal > 0L) {
+                    sumCal += cal
+                    n++
+                }
+            }
+            if (n == 0) return null
+            return IntakeWindowStat((sumCal.toDouble() / n).roundToInt(), n, daysCount, firstDate, lastDate)
+        }
+
+        fun bindIntakeSlot(
+            daysCount: Int,
+            valView: TextView,
+            unitView: TextView,
+            subView: TextView,
+            wrapView: View
+        ) {
+            val stat = avgIntakeWindow(daysCount)
+            if (stat != null) {
+                val isBelow = stat.avgCal < INTAKE_TARGET_KCAL
+                valView.text = stat.avgCal.toString()
+                valView.setTextColor(if (isBelow) verdigris else ochreDeep)
+                unitView.visibility = View.VISIBLE
+                val range = "${dayLabel(stat.firstDate)}–${dayLabel(stat.lastDate)}"
+                subView.text = if (stat.count < stat.daysCount) {
+                    getString(R.string.summary_range_partial, range, stat.count, stat.daysCount)
+                } else {
+                    range
+                }
+                subView.setTextColor(inkSoft)
+                TooltipCompat.setTooltipText(
+                    wrapView,
+                    getString(
+                        R.string.summary_intake_tooltip,
+                        stat.count, stat.daysCount, stat.firstDate, stat.lastDate, stat.avgCal
+                    )
+                )
+            } else {
+                valView.text = getString(R.string.summary_missing)
+                valView.setTextColor(inkSoft)
+                unitView.visibility = View.GONE
+                subView.text = getString(R.string.summary_no_data)
+                subView.setTextColor(inkSoft)
+                TooltipCompat.setTooltipText(
+                    wrapView,
+                    getString(R.string.summary_intake_tooltip_empty, daysCount)
+                )
+            }
+        }
+
+        bindIntakeSlot(
+            3,
+            binding.summaryKcal3,
+            binding.summaryKcal3Unit,
+            binding.summaryKcal3Sub,
+            binding.summaryKcal3Wrap
+        )
+        bindIntakeSlot(
+            7,
+            binding.summaryKcal7,
+            binding.summaryKcal7Unit,
+            binding.summaryKcal7Sub,
+            binding.summaryKcal7Wrap
+        )
     }
 
     // ---------- Wykres trendu ----------

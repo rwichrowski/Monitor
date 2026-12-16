@@ -15,6 +15,26 @@
     <string name="weight_history_sub">Ostatnie 30 dni</string>
     <string name="weight_empty">Brak pomiarów w tym okresie</string>
 
+    <!-- Summary card — 3- and 7-day moving averages (mirror of web dashboard) -->
+    <string name="summary_title">Podsumowanie</string>
+    <string name="summary_sub">Średnia krocząca · 3 i 7 dni</string>
+    <string name="summary_weight_label">Aktualna waga</string>
+    <string name="summary_intake_label">Średnie spożycie</string>
+    <string name="summary_window_3">3 dni</string>
+    <string name="summary_window_7">7 dni</string>
+    <string name="summary_unit_kg">kg</string>
+    <string name="summary_unit_kcal">kcal</string>
+    <string name="summary_placeholder">--</string>
+    <string name="summary_missing">brak</string>
+    <string name="summary_no_data">brak danych</string>
+    <string name="summary_yesterday">wczoraj: %1$s kg</string>
+    <string name="summary_range_partial">%1$s (%2$d/%3$d)</string>
+    <string name="summary_weight_tooltip_prev">Średnia z %1$d/%2$d dni (%3$s – %4$s): %5$s kg · dzień wcześniej (%6$s – %7$s): %8$s kg (%9$s kg)</string>
+    <string name="summary_weight_tooltip">Średnia z %1$d/%2$d dni (%3$s – %4$s): %5$s kg</string>
+    <string name="summary_weight_tooltip_empty">Brak pomiarów wagi w ostatnich %1$d dniach</string>
+    <string name="summary_intake_tooltip">Średnie spożycie z %1$d/%2$d dni (%3$s – %4$s): %5$d kcal/dzień</string>
+    <string name="summary_intake_tooltip_empty">Brak wpisów z kaloriami w ostatnich %1$d dniach</string>
+
     <!-- Trend chart — 3-day moving average (mirror of the web app chart) -->
     <string name="trend_title">Trend</string>
     <string name="trend_sub">Średnia krocząca 3 dni · 30 dni</string>

@@ -27,6 +27,10 @@ otwierania laptopa — stąd nacisk na steppery zamiast klawiatury, nawigację g
   przeplanowywane po każdym wyświetleniu i odtwarzane po restarcie telefonu.
 - **Historia 30 dni** — lista ostatnich wpisów pod formularzem, aktualizowana na żywo przez
   nasłuch Firestore.
+- **Podsumowanie (3 i 7 dni)** — karta ze średnią kroczącą wagi (z odniesieniem do dnia
+  poprzedniego) oraz średnim dziennym spożyciem kalorii (z przesunięciem okna na wczoraj,
+  jeśli dzisiejsze kalorie nie są jeszcze wpisane) — odpowiednik kafelków dashboardu z wersji
+  webowej.
 - **Wykres trendu** — 3-dniowa średnia krocząca wagi i spożytych kalorii na wspólnej osi czasu
   (odpowiednik wykresu z aplikacji webowej). Dotknięcie wykresu pokazuje odczyt wybranego dnia,
   a pod spodem pojawia się ostrzeżenie o dniach bez pomiaru wagi.
